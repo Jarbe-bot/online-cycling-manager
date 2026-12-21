@@ -1,0 +1,17 @@
+{
+  "name": "wielermanager-online",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Online wielermanager: draft, 21 ritten, meerdere spelers",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node test/dev-server.js",
+    "test": "node test/local.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "puppeteer-core": "^23.11.1"
+  }
+}
