@@ -167,7 +167,7 @@ function generateCourse(cfg, rng) {
   while (sum() > n && guard++ < 400) { const k = keys[Math.floor(rng() * keys.length)]; if (cnt[k] > L[k][0]) cnt[k]--; }
   while (sum() < n) cnt.F++;
   // volgorde: vlak en kasseien vroeg, bergen later, laatste rit vlak
-  const pos = { F: [0.4, 0.45], H: [0.35, 0.35], HU: [0.4, 0.35], M: [0.68, 0.25], MU: [0.72, 0.25], C: [0.18, 0.12], TTS: [0.0, 0.08], TTL: [0.55, 0.45], TTM: [0.85, 0.12] };
+  const pos = { F: [0.4, 0.45], H: [0.35, 0.35], HU: [0.4, 0.35], M: [0.62, 0.3], MU: [0.66, 0.3], C: [0.18, 0.12], TTS: [0.0, 0.08], TTL: [0.55, 0.45], TTM: [0.85, 0.12] };
   const items = [];
   keys.forEach(k => { for (let i = 0; i < cnt[k]; i++) items.push(k); });
   items.push(...tts);
@@ -181,6 +181,9 @@ function generateCourse(cfg, rng) {
     if (!keyed.slice(0, 5).some(x => x === 'H' || x === 'HU' || x === 'C')) { const j = keyed.findIndex((x, q) => q >= 5 && (x === 'H' || x === 'HU' || x === 'C')); const i = keyed.slice(0, 5).lastIndexOf('F'); if (j > 0 && i >= 0) { swap(i, j); changed = true; } }
     if (!keyed.slice(0, 8).some(isM)) { const j = keyed.findIndex((x, q) => q >= 8 && isM(x)); const i = [7, 6, 5].find(q => !isM(keyed[q]) && keyed[q] !== 'TTS'); if (j > 0 && i !== undefined) { swap(i, j); changed = true; } }
     for (let i = 0; i + 3 < keyed.length; i++) if (keyed.slice(i, i + 4).every(x => x === 'F')) { const j = keyed.findIndex((x, q) => (q < i - 1 || q > i + 4) && x !== 'F' && !isM(x) && q < keyed.length - 1); if (j >= 0) { swap(i + 2, j); changed = true; break; } }
+    // laatste week: hoogstens 3 bergritten (bergtijdrit inbegrepen) in ritten 16-20, zoals in een echte grote ronde
+    const lastWk = [15, 16, 17, 18, 19].filter(q => q < keyed.length - 1), mtn = x => FAM[x] === 'M';
+    if (lastWk.filter(q => mtn(keyed[q])).length > 3) { const i = lastWk.filter(q => isM(keyed[q])).pop(), j = [14, 13, 12, 11, 10, 9].find(q => !mtn(keyed[q]) && keyed[q] !== 'TTS'); if (i !== undefined && j !== undefined) { swap(i, j); changed = true; } }
     if (!changed) break;
   }
   // details: afstand, beklimmingen, hoogteprofiel
