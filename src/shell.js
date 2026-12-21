@@ -1,6 +1,25 @@
 // ---------- online laag: inloggen, competities, lobby, synchroniseren met de server ----------
 const ONLINE = { sb: null, token: null, user: null, testUser: null, comp: null, state: null, poll: null, lastKey: '', compId: null };
-const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `elke dag om ${t.time}` : t.mode === 'interval' ? `elke ${t.minutes >= 60 && t.minutes % 60 === 0 ? (t.minutes / 60) + ' uur' : t.minutes + ' minuten'}` : `zodra iedereen klaar is (uiterlijk na ${t.maxHours} uur)`;
+const DAYS = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
+const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `om ${(t.times || [t.time]).join(', ')}${t.days && t.days.length < 7 ? ' op ' + t.days.map(d => DAYS[d - 1]).join(', ') : ', elke dag'}` : t.mode === 'interval' ? `elke ${t.minutes >= 60 && t.minutes % 60 === 0 ? (t.minutes / 60) + ' uur' : t.minutes + ' minuten'}` : `zodra iedereen klaar is (uiterlijk na ${t.maxHours} uur)`;
+// speeltempo kiezen: vaste uren (meerdere per dag, gekozen dagen), om de zoveel tijd, of zodra iedereen klaar is
+function tempoFields(t = { mode: 'daily', times: ['20:00'] }) {
+  const times = (t.times || (t.time ? [t.time] : ['20:00'])).join(', '), days = t.days || [1, 2, 3, 4, 5, 6, 7];
+  return `<div class="row my6"><label class="mut">Ritten <select id="tm"><option value="daily"${t.mode === 'daily' ? ' selected' : ''}>op vaste uren</option><option value="interval"${t.mode === 'interval' ? ' selected' : ''}>om de zoveel tijd</option><option value="ready"${t.mode === 'ready' ? ' selected' : ''}>zodra iedereen klaar is</option></select></label></div>
+    <div id="tmDaily"><div class="row my6"><input id="tmTimes" value="${times}" placeholder="12:00, 18:00, 21:00" class="grow"></div><div class="mut">Eén of meer uren, gescheiden door komma's. Bijvoorbeeld 12:00, 18:00, 21:00 voor drie ritten per dag.</div>
+      <div class="row my6">${DAYS.map((d, i) => `<label class="chip"><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}> ${d}</label>`).join('')}</div></div>
+    <div id="tmInt" class="row my6 hide"><input id="tmMin" type="number" min="1" value="${t.minutes || 60}"> <span class="mut">minuten tussen twee ritten</span></div>
+    <div id="tmReady" class="row my6 hide"><span class="mut">uiterlijk na</span> <input id="tmMax" type="number" min="1" value="${t.maxHours || 48}"> <span class="mut">uur</span></div>
+    <div class="mut">Zijn alle spelers klaar, dan wordt de rit altijd meteen gereden.</div>`;
+}
+function bindTempo() { const sync = () => { const v = $('tm').value; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); }; $('tm').onchange = sync; sync(); }
+function readTempo() {
+  const v = $('tm').value;
+  if (v === 'interval') return { mode: 'interval', minutes: +$('tmMin').value };
+  if (v === 'ready') return { mode: 'ready', maxHours: +$('tmMax').value };
+  const times = $('tmTimes').value.split(/[,; ]+/).map(x => x.trim().replace('.', ':').replace(/^(\d):/, '0$1:')).filter(Boolean);
+  return { mode: 'daily', times, days: [...document.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => +c.dataset.day) };
+}
 const STATUS_TXT = { lobby: 'Wacht op start', draft: 'Draft bezig', tour: 'Ronde bezig', done: 'Afgelopen' };
 // ploegkleuren tonen
 const kit = (c1, c2, big) => `<span class="kit${big ? ' big' : ''}" style="--c1:${c1 || '#64748b'};--c2:${c2 || '#ffffff'}"></span>`;
@@ -95,9 +114,7 @@ async function renderHome(joinCode) {
   $('app').innerHTML = '<div class="card">Laden…</div>';
   let mine = [];
   try { mine = await api('mine', {}, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-  const tempoForm = `<div class="row" style="margin:6px 0"><label class="mut">Ritten <select id="tm"><option value="daily">elke dag om</option><option value="interval">om de zoveel tijd</option><option value="ready">zodra iedereen klaar is</option></select></label>
-    <span id="tmDaily"><input id="tmTime" type="time" value="20:00"></span><span id="tmInt" class="hide"><input id="tmMin" type="number" min="1" value="60"> min</span><span id="tmReady" class="hide">uiterlijk na <input id="tmMax" type="number" min="1" value="48"> uur</span></div>
-    <div class="row" style="margin:6px 0"><label class="mut">Tijd per pick in de draft <input id="pm" type="number" min="1" value="120"> min</label></div>`;
+  const tempoForm = tempoFields() + `<div class="row" style="margin:6px 0"><label class="mut">Tijd per pick in de draft <input id="pm" type="number" min="1" value="120"> min</label></div>`;
   $('app').innerHTML = `<div id="errbox" class="err hide"></div>
   <div class="grid">
     <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b style="font-family:var(--cond);font-size:18px">${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="sec" data-del="${c.id}" data-name="${esc(c.name)}" style="padding:3px 8px;font-size:12px" title="Competitie stopzetten en verwijderen"><span>✕</span></button>` : ''}</span></a>`).join('') : '<div class="mut">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
@@ -106,12 +123,11 @@ async function renderHome(joinCode) {
       <div class="card"><h2>Nieuwe competitie</h2><div class="row"><input id="cname" placeholder="Naam (bv. Tour van de vrienden)" style="flex:1"></div><div class="row" style="margin-top:6px"><input id="cteam" placeholder="Naam van je ploeg" style="flex:1">${colorInputs('c', '#ffd400', '#111111')}</div>${tempoForm}<button id="btnCreate"><span>Aanmaken</span></button></div>
     </div>
   </div>`;
-  const syncTm = () => { const v = $('tm').value; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); };
-  $('tm').onchange = syncTm;
+  bindTempo();
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!confirm('Competitie "' + b.dataset.name + '" stopzetten en verwijderen? Alles gaat verloren, ook voor de andere spelers.')) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { alert(err.message); } });
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
   $('btnCreate').onclick = async () => {
-    const v = $('tm').value, tempo = v === 'daily' ? { mode: 'daily', time: $('tmTime').value } : v === 'interval' ? { mode: 'interval', minutes: +$('tmMin').value } : { mode: 'ready', maxHours: +$('tmMax').value };
+    const tempo = readTempo();
     try { const r = await api('create', { name: $('cname').value, teamName: $('cteam').value, color: $('cc1').value, color2: $('cc2').value, settings: { tempo, pickMinutes: +$('pm').value } }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); }
   };
 }
@@ -241,8 +257,7 @@ function renderLobby(s) {
   h += `<div class="grid"><div class="card"><h2>Spelers (${s.players.length}/20)</h2>${s.players.map(p => `<div style="padding:4px 0">${kit(p.color, p.color2)}${esc(p.name)}${p.me ? ' <span class="mut">(jij)</span>' : ''}</div>`).join('')}<div class="mut" style="margin-top:8px">De overige ${20 - s.players.length} ploegen worden AI-ploegen. Wie zijn plan niet indient, laat zijn assistent-ploegleider rijden.</div>`;
   h += s.comp.owner ? `<div style="margin-top:12px"><button id="btnStart"><span>Start de draft</span></button></div>` : '<div class="mut" style="margin-top:12px">Wacht tot de maker de draft start.</div>';
   h += '</div>';
-  if (s.comp.owner) h += `<div class="card"><h2>Instellingen</h2><div class="row"><label class="mut">Ritten <select id="tm"><option value="daily"${t.mode === 'daily' ? ' selected' : ''}>elke dag om</option><option value="interval"${t.mode === 'interval' ? ' selected' : ''}>om de zoveel tijd</option><option value="ready"${t.mode === 'ready' ? ' selected' : ''}>zodra iedereen klaar is</option></select></label>
-    <input id="tmTime" type="time" value="${t.time || '20:00'}"><input id="tmMin" type="number" value="${t.minutes || 60}" title="minuten"><input id="tmMax" type="number" value="${t.maxHours || 48}" title="uur"></div><div class="row" style="margin-top:6px"><label class="mut">Tijd per pick <input id="pm" type="number" value="${s.comp.settings.pickMinutes}"> min</label><button class="sec" id="btnSet"><span>Bewaren</span></button></div></div>`;
+  if (s.comp.owner) h += `<div class="card"><h2>Instellingen</h2>${tempoFields(t)}<div class="row" style="margin-top:8px"><label class="mut">Tijd per pick <input id="pm" type="number" value="${s.comp.settings.pickMinutes}"> min</label><button class="sec" id="btnSet"><span>Bewaren</span></button></div></div>`;
   const me = s.players.find(p => p.me);
   h += `<div class="card"><h2>Jouw ploeg</h2><div class="row"><input id="myName" value="${esc(me.name)}" style="flex:1" maxlength="30">${colorInputs('m', me.color || '#2f7bff', me.color2)}</div><div id="colWarn" class="colorwarn" style="margin-top:6px"></div><div class="row" style="margin-top:8px"><span id="myKit">${kit(me.color, me.color2, true)}</span><button class="sec" id="btnTeam"><span>Bewaren</span></button></div><div class="mut" style="margin-top:8px">De AI-ploegen hebben vaste kleuren. Lijkt er een te hard op die van een speler, dan krijgt die AI-ploeg een andere kleur.</div></div>`;
   h += '</div>';
@@ -256,8 +271,7 @@ function renderLobby(s) {
   $('btnCopy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link); toast('Link gekopieerd'); };
   if ($('btnStart')) $('btnStart').onclick = async () => { if (!confirm('De draft starten? Daarna kan niemand nog meedoen.')) return; try { await api('start', { id: s.comp.id }); openComp(s.comp.id); } catch (e) { alert(e.message); } };
   if ($('btnSet')) {
-    const sync = () => { const v = $('tm').value; $('tmTime').classList.toggle('hide', v !== 'daily'); $('tmMin').classList.toggle('hide', v !== 'interval'); $('tmMax').classList.toggle('hide', v !== 'ready'); };
-    $('tm').onchange = sync; sync();
-    $('btnSet').onclick = async () => { const v = $('tm').value; const tempo = v === 'daily' ? { mode: 'daily', time: $('tmTime').value } : v === 'interval' ? { mode: 'interval', minutes: +$('tmMin').value } : { mode: 'ready', maxHours: +$('tmMax').value }; try { await api('settings', { id: s.comp.id, settings: { tempo, pickMinutes: +$('pm').value } }); toast('Bewaard'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+    bindTempo();
+    $('btnSet').onclick = async () => { const tempo = readTempo(); try { await api('settings', { id: s.comp.id, settings: { tempo, pickMinutes: +$('pm').value } }); toast('Bewaard'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
   }
 }
