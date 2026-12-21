@@ -219,8 +219,11 @@ function renderLobby(s) {
     <input id="tmTime" type="time" value="${t.time || '20:00'}"><input id="tmMin" type="number" value="${t.minutes || 60}" title="minuten"><input id="tmMax" type="number" value="${t.maxHours || 48}" title="uur"></div><div class="row" style="margin-top:6px"><label class="mut">Tijd per pick <input id="pm" type="number" value="${s.comp.settings.pickMinutes}"> min</label><button class="sec" id="btnSet"><span>Bewaren</span></button></div></div>`;
   const me = s.players.find(p => p.me);
   h += `<div class="card"><h2>Jouw ploeg</h2><div class="row"><input id="myName" value="${esc(me.name)}" style="flex:1" maxlength="30">${colorInputs('m', me.color || '#2f7bff', me.color2)}</div><div id="colWarn" class="colorwarn" style="margin-top:6px"></div><div class="row" style="margin-top:8px"><span id="myKit">${kit(me.color, me.color2, true)}</span><button class="sec" id="btnTeam"><span>Bewaren</span></button></div><div class="mut" style="margin-top:8px">De AI-ploegen hebben vaste kleuren. Lijkt er een te hard op die van een speler, dan krijgt die AI-ploeg een andere kleur.</div></div>`;
-  h += '</div>' + courseHtml(s.course, false);
+  h += '</div>';
+  if (s.comp.owner) h += `<div class="row" style="margin-bottom:8px"><button class="sec" id="btnReroll"><span>🎲 Nieuw parcours</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
+  h += courseHtml(s.course, false);
   $('app').innerHTML = h;
+  if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
   const checkCol = () => { const c = $('mc1').value, near = s.players.filter(p => !p.me && p.color && colorDistC(p.color, c) < 120); $('colWarn').textContent = near.length ? 'Lijkt sterk op de kleur van ' + near.map(p => p.name).join(', ') + '.' : ''; $('myKit').innerHTML = kit(c, $('mc2').value, true); };
   $('mc1').oninput = checkCol; $('mc2').oninput = checkCol; checkCol();
   $('btnTeam').onclick = async () => { try { await api('team', { id: s.comp.id, teamName: $('myName').value, color: $('mc1').value, color2: $('mc2').value }); toast('Ploeg bewaard'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
