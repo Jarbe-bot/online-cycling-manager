@@ -48,7 +48,9 @@ function draftTurnHtml() {
   const s = ONLINE.state, turn = s.game.turn, p = s.players.find(x => x.team === turn);
   const mine = turn === G.human;
   const who = mine ? '<b style="color:var(--acc)">Jij bent aan de beurt!</b>' : p ? `<b>${esc(p.name)}</b> is aan de beurt` : 'Een AI-ploeg kiest';
-  return `<div class="statusbar"><div style="flex:1;min-width:200px"><div class="stage">Draft · ronde ${G.draft.round + 1} van ${G.draft.per}</div><div>${who}</div><div class="mut">Wie niet op tijd kiest, laat zijn assistent kiezen.</div></div>${s.comp.deadline ? `<span class="mut">Tijd</span><span class="cd">${fmtLeft(new Date(s.comp.deadline) - Date.now())}</span>` : ''}</div>`;
+  const last = (G.draft.log || []).slice().reverse().find(x => s.players.some(q => q.team === x.team));
+  const lastTxt = last ? `<div class="mut">Laatste pick van een speler: ${esc(s.players.find(q => q.team === last.team).name)} koos ${esc(RIDER_NAME(last.id))}</div>` : '';
+  return `<div class="statusbar"><div style="flex:1;min-width:200px"><div class="stage">Draft · ronde ${G.draft.round + 1} van ${G.draft.per}</div><div>${who}</div>${lastTxt}<div class="mut">Wie niet op tijd kiest, laat zijn assistent kiezen.</div></div>${s.comp.deadline ? `<span class="mut">Tijd</span><span class="cd">${fmtLeft(new Date(s.comp.deadline) - Date.now())}</span>` : ''}</div>`;
 }
 """
 css = (here / 'src' / 'style.css').read_text()

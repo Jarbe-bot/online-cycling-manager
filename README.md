@@ -63,6 +63,10 @@ Zonder Supabase-gegevens gebruikt de server een tijdelijke geheugen-database.
 
 Alle opmaak staat in `style.css`. Bovenaan staan de hoofdkleuren als variabelen (`--acc` is het geel, `--bg` de achtergrond, `--card` de kaarten). Daaronder de knoppen, tabs en tabellen, en onderaan de kleine hulpklassen (`mt6` = marge boven 6 pixels, `box` = kader, `box-me` = jouw-dag-vak, enzovoort) en de aanpassingen voor gsm. Pas het bestand aan en herlaad de pagina; er is geen bouwstap nodig.
 
+## Versies van de spelmotor
+
+Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`engines/v1.js`, later `v2.js` …). Omdat de server het spel telkens opnieuw afspeelt uit de picks en plannen, zou een nieuwe motor anders de hele lopende ronde herschrijven. Een nieuwe motorversie geldt dus alleen voor nieuwe competities.
+
 ## De spelmotor bijwerken
 
 `engine.js`, `riders.json`, `index.html` en `style.css` worden gebouwd uit de speelbare versie in `../sim` met `python3 build.py`. Pas je zelf `style.css` aan, kopieer je wijzigingen dan ook naar `src/style.css`, anders overschrijft een nieuwe bouw ze.

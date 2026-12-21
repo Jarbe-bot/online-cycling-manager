@@ -174,13 +174,15 @@ function generateCourse(cfg, rng) {
   const keyed = items.map(k => ({ k, v: pos[k][0] + (rng() - 0.5) * 2 * pos[k][1] })).sort((a, b) => a.v - b.v).map(x => x.k);
   if (keyed.includes('F') && keyed[keyed.length - 1] !== 'F' && rng() < 0.8) { const i = keyed.lastIndexOf('F'); keyed.splice(i, 1); keyed.push('F'); }
   for (let i = 0; i < 3; i++) if (FAM[keyed[i]] === 'M') { const j = keyed.findIndex((x, q) => q > 3 && FAM[x] !== 'M'); if (j > 0) [keyed[i], keyed[j]] = [keyed[j], keyed[i]]; }
+  // een korte openingstijdrit is altijd de proloog: rit 1
+  const ti = keyed.indexOf('TTS'); if (ti > 0) { keyed.splice(ti, 1); keyed.unshift('TTS'); }
   // regels: max 3 vlakke ritten na elkaar, een heuvel/kasseirit in de eerste 5, eerste bergrit uiterlijk rit 8
   const isM = x => FAM[x] === 'M' && x !== 'TTM', swap = (i, j) => { [keyed[i], keyed[j]] = [keyed[j], keyed[i]]; };
   for (let it = 0; it < 30; it++) {
     let changed = false;
     if (!keyed.slice(0, 5).some(x => x === 'H' || x === 'HU' || x === 'C')) { const j = keyed.findIndex((x, q) => q >= 5 && (x === 'H' || x === 'HU' || x === 'C')); const i = keyed.slice(0, 5).lastIndexOf('F'); if (j > 0 && i >= 0) { swap(i, j); changed = true; } }
     if (!keyed.slice(0, 8).some(isM)) { const j = keyed.findIndex((x, q) => q >= 8 && isM(x)); const i = [7, 6, 5].find(q => !isM(keyed[q]) && keyed[q] !== 'TTS'); if (j > 0 && i !== undefined) { swap(i, j); changed = true; } }
-    for (let i = 0; i + 3 < keyed.length; i++) if (keyed.slice(i, i + 4).every(x => x === 'F')) { const j = keyed.findIndex((x, q) => (q < i - 1 || q > i + 4) && x !== 'F' && !isM(x) && q < keyed.length - 1); if (j >= 0) { swap(i + 2, j); changed = true; break; } }
+    for (let i = 0; i + 3 < keyed.length; i++) if (keyed.slice(i, i + 4).every(x => x === 'F')) { const j = keyed.findIndex((x, q) => (q < i - 1 || q > i + 4) && x !== 'F' && !isM(x) && x !== 'TTS' && q < keyed.length - 1); if (j >= 0) { swap(i + 2, j); changed = true; break; } }
     // laatste week: hoogstens 3 bergritten (bergtijdrit inbegrepen) in ritten 16-20, zoals in een echte grote ronde
     const lastWk = [15, 16, 17, 18, 19].filter(q => q < keyed.length - 1), mtn = x => FAM[x] === 'M';
     if (lastWk.filter(q => mtn(keyed[q])).length > 3) { const i = lastWk.filter(q => isM(keyed[q])).pop(), j = [14, 13, 12, 11, 10, 9].find(q => !mtn(keyed[q]) && keyed[q] !== 'TTS'); if (i !== undefined && j !== undefined) { swap(i, j); changed = true; } }
@@ -199,12 +201,17 @@ function stageDetail(type, rng) {
   let climbs = [];
   const centers = [];
   if (type === 'M' || type === 'MU') {
-    const nc = randInt(rng, 3, 5);
+    // aantal beklimmingen volgens de afstand (ongeveer één per 45 km), en hoogstens 2 (korte rit) of 3 zware cols (HC of cat 1)
+    const nc = clamp(Math.round(km / 45 + rng() * 1.3 - 0.5), 2, 5);
+    let big = 0; const maxBig = km < 160 ? 2 : 3;
     for (let c = 0; c < nc; c++) {
       const last = c === nc - 1;
       const center = last && type === 'MU' ? N - 1 : Math.round((c + 1) * (N - (type === 'MU' ? 2 : 6)) / (nc + (type === 'MU' ? 0 : 0.6)));
-      const cat = last ? (rng() < 0.5 ? 'HC' : '1') : ['1', '2', '1', '3'][Math.floor(rng() * 4)];
-      const height = { HC: 180, '1': 140, '2': 95, '3': 60 }[cat] * (0.85 + rng() * 0.3);
+      let cat;
+      if (last) cat = rng() < 0.4 ? 'HC' : '1';
+      else { const room = big < maxBig - 1; cat = pickW(room ? { '1': 0.3, '2': 0.35, '3': 0.25, '4': 0.1 } : { '2': 0.45, '3': 0.4, '4': 0.15 }, rng); }
+      if (cat === 'HC' || cat === '1') big++;
+      const height = { HC: 180, '1': 140, '2': 95, '3': 60, '4': 40 }[cat] * (0.85 + rng() * 0.3);
       bump(center, randInt(rng, 3, 5), height); climbs.push(cat); centers.push(center);
     }
   } else if (type === 'H' || type === 'HU') {
@@ -816,11 +823,13 @@ function simStage(state, stageNo, sub, detail) {
   plan.sprints.forEach(s => {
     const inter = vl.slice().sort((a, b) => b.st.SPR * goalW(b, 'green') - a.st.SPR * goalW(a, 'green')).concat(finishers.filter(r => !vlucht.includes(r)).sort((a, b) => perf[b.id] * b.st.SPR - perf[a.id] * a.st.SPR));
     s.pts.forEach((pt, i) => give(inter[i], 'green', pt));
+    (log.route ||= []).push({ km: s.km, kind: 'sprint', name: s.name, ids: inter.slice(0, 3).filter(Boolean).map(r => r.id) });
   });
   plan.climbs.forEach(c => {
     // beklimmingen onderweg: de vlucht pakt de punten (bergjagers eerst); de laatste klim beslissen de besten van de dag
     const order = (!c.decisive || (!c.finish && cfg.komBreakawayLastClimb && log.vluchtWon)) && vl.length ? vl.slice().sort((a, b) => b.st.CLB * goalW(b, 'kom') - a.st.CLB * goalW(a, 'kom')) : finishers;
     c.pts.forEach((pt, i) => give(order[i], 'kom', pt));
+    (log.route ||= []).push({ km: c.km, kind: 'climb', cat: c.cat, finish: !!c.finish, ids: order.slice(0, 3).filter(Boolean).map(r => r.id) });
   });
   // strijdlust
   let comb = null;
@@ -1045,6 +1054,8 @@ function nextStage(g, humanPlan) {
   log.leaders = { gc: cl.gc[0].id, green: cl.green[0].id, kom: cl.kom[0].id };
   state.greenLeader = cl.green[0].id;
   state.komLeader = cl.kom[0].kom > 0 ? cl.kom[0].id : null;
+  // volledig klassement na deze rit (alleen voor de weergave: plaats en achterstand per renner)
+  log.gcAfter = cl.gc.map(r => [r.id, r.gcTime - cl.gc[0].gcTime]);
   log.standings = { gc: cl.gc.slice(0, 5).map(r => ({ id: r.id, gap: r.gcTime - cl.gc[0].gcTime })), green: cl.green.slice(0, 3).map(r => ({ id: r.id, v: r.green })), kom: cl.kom.slice(0, 3).map(r => ({ id: r.id, v: r.kom })) };
   log.goals = teams.map(t => goalsLabel(t.goals));
   log.story = buildStory(g, log, prevGc);

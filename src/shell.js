@@ -100,7 +100,7 @@ async function renderHome(joinCode) {
     <div class="row" style="margin:6px 0"><label class="mut">Tijd per pick in de draft <input id="pm" type="number" min="1" value="120"> min</label></div>`;
   $('app').innerHTML = `<div id="errbox" class="err hide"></div>
   <div class="grid">
-    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b style="font-family:var(--cond);font-size:18px">${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="pill">${c.code}</span></a>`).join('') : '<div class="mut">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
+    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b style="font-family:var(--cond);font-size:18px">${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="sec" data-del="${c.id}" data-name="${esc(c.name)}" style="padding:3px 8px;font-size:12px" title="Competitie stopzetten en verwijderen"><span>✕</span></button>` : ''}</span></a>`).join('') : '<div class="mut">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
     <div>
       <div class="card"><h2>Meedoen</h2><div class="row"><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" style="width:110px;text-transform:uppercase;font-family:var(--cond);font-size:18px;letter-spacing:2px"><input id="jteam" placeholder="Naam van je ploeg" style="flex:1"></div><div class="row" style="margin-top:8px">${colorInputs('j', '#2f7bff', '#ffffff')}<button id="btnJoin"><span>Meedoen</span></button></div></div>
       <div class="card"><h2>Nieuwe competitie</h2><div class="row"><input id="cname" placeholder="Naam (bv. Tour van de vrienden)" style="flex:1"></div><div class="row" style="margin-top:6px"><input id="cteam" placeholder="Naam van je ploeg" style="flex:1">${colorInputs('c', '#ffd400', '#111111')}</div>${tempoForm}<button id="btnCreate"><span>Aanmaken</span></button></div>
@@ -108,6 +108,7 @@ async function renderHome(joinCode) {
   </div>`;
   const syncTm = () => { const v = $('tm').value; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); };
   $('tm').onchange = syncTm;
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!confirm('Competitie "' + b.dataset.name + '" stopzetten en verwijderen? Alles gaat verloren, ook voor de andere spelers.')) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { alert(err.message); } });
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
   $('btnCreate').onclick = async () => {
     const v = $('tm').value, tempo = v === 'daily' ? { mode: 'daily', time: $('tmTime').value } : v === 'interval' ? { mode: 'interval', minutes: +$('tmMin').value } : { mode: 'ready', maxHours: +$('tmMax').value };
@@ -127,7 +128,9 @@ function hydrate(s) {
   g.state = { cfg: g.cfg, rng: makeRng(1234567), teams: g.teams || [], byId: g.byId, gcLeader: L.gcLeader, gcTop: new Set(L.gcTop || []), gcTop10: new Set(L.gcTop10 || []), flatCount: L.flatCount || 0 };
   return g;
 }
-const stateKey = s => [s.comp.status, s.comp.stage_no, s.game && s.game.draft && s.game.draft.log ? s.game.draft.log.length : 0].join('|');
+// wat moet veranderen voor het scherm opnieuw getekend wordt; in de lobby ook de spelers, hun kleuren en het parcours
+const stateKey = s => [s.comp.status, s.comp.stage_no, s.game && s.game.draft && s.game.draft.log ? s.game.draft.log.length : 0,
+  s.comp.status === 'lobby' ? JSON.stringify([s.players.map(p => [p.name, p.color, p.color2]), (s.course || []).map(c => c.type + c.km), s.comp.settings, s.comp.name]) : ''].join('|');
 
 async function openComp(id, keepTab) {
   ONLINE.compId = id;
@@ -148,6 +151,7 @@ async function openComp(id, keepTab) {
       const real = G.stages ? G.stages.filter(x => !x.rest) : [];
       LASTLOG = real.length ? real[real.length - 1] : null;
       if (prevStage != null && s.comp.stage_no > prevStage) TAB = 'res';
+      if (s.comp.status === 'draft') draftNotice(s);
       else if (!keepTab) TAB = LASTLOG && s.comp.status === 'tour' && !s.myPlan ? 'res' : 'plan';
     }
     render();
@@ -155,6 +159,22 @@ async function openComp(id, keepTab) {
   startPoll();
 }
 
+// melding in de draft: wie is er nu aan het kiezen? Bij je eigen beurt verandert ook de titel van het tabblad
+function draftNotice(s) {
+  const turn = s.game.turn, p = s.players.find(x => x.team === turn);
+  const changed = ONLINE.lastTurn !== undefined && ONLINE.lastTurn !== turn;
+  ONLINE.lastTurn = turn;
+  document.title = turn === s.myTeam ? '▶ Jouw beurt · Wielermanager' : 'Wielermanager';
+  if (!changed) return;
+  if (turn === s.myTeam) toast('Jij bent aan de beurt!');
+  else if (p) toast(p.name + ' is nu aan het kiezen');
+}
+// hoe vaak kijken of er iets veranderd is: snel als je zit te wachten (klaar, of je beurt in de draft komt eraan), trager als je zelf nog plant
+function pollEvery(s) {
+  if (s.comp.status === 'lobby') return 5000;
+  if (s.comp.status === 'draft') return 4000;
+  return s.myReady ? 3000 : 15000;
+}
 function startPoll() {
   stopPoll();
   const s = ONLINE.state; if (!s || s.comp.status === 'done') return;
@@ -166,10 +186,16 @@ function startPoll() {
     if (!ONLINE.state || location.hash.indexOf(ONLINE.compId) < 0) { clearInterval(ONLINE.pollSlow); return; }
     try {
       const s2 = await api('state', { id: ONLINE.compId }, 'GET');
-      if (stateKey(s2) !== ONLINE.lastKey) { clearInterval(ONLINE.pollSlow); openComp(ONLINE.compId, true); }
+      // niet opnieuw tekenen terwijl iemand in een invulveld typt (bv. zijn ploegnaam in de lobby)
+      const typing = document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && s2.comp.status === 'lobby';
+      if (stateKey(s2) !== ONLINE.lastKey && !typing) { clearInterval(ONLINE.pollSlow); openComp(ONLINE.compId, true); }
       else { ONLINE.state.players = s2.players; ONLINE.state.comp.deadline = s2.comp.deadline; updateStatusBits(); }
     } catch (e) { /* stil opnieuw proberen */ }
-  }, s.comp.status === 'draft' ? 8000 : 20000);
+  }, pollEvery(s));
+  // vlak na de deadline meteen kijken, zodat iedereen de rit tegelijk ziet
+  if (ONLINE.deadlineTimer) clearTimeout(ONLINE.deadlineTimer);
+  const left = s.comp.deadline ? new Date(s.comp.deadline) - Date.now() : null;
+  if (left != null && left > 0 && left < 2 ** 31 - 1) ONLINE.deadlineTimer = setTimeout(() => { if (ONLINE.compId === s.comp.id) openComp(s.comp.id, true); }, left + 2500);
 }
 const _stopPoll = stopPoll;
 stopPoll = function () { _stopPoll(); if (ONLINE.pollSlow) clearInterval(ONLINE.pollSlow); ONLINE.pollSlow = null; };
