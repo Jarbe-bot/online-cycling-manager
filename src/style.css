@@ -612,8 +612,6 @@ button.bell.on { color:var(--acc); box-shadow:inset 0 0 0 1px rgba(255,211,26,.5
 .pm.atkpt i{display:block;height:auto;min-width:0;box-shadow:none;border-radius:3px}
 
 /* v6: draft met sets */
-.rider.chosen{outline:2px solid var(--acc);outline-offset:-2px}
-.rider.chosen .pickcta{opacity:1;color:var(--acc)}
 .picked{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:2px 16px}
 .picked>div{display:grid;grid-template-columns:22px 1fr;column-gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
 .picked>div .kit{grid-row:span 3;width:20px;height:21px;margin-top:2px}
@@ -621,3 +619,31 @@ button.bell.on { color:var(--acc); box-shadow:inset 0 0 0 1px rgba(255,211,26,.5
 .picked b{font-size:14px}
 .picked .mut{font-size:11.5px}
 .picked>.me .tm{color:var(--acc)}
+
+/* draft met sets: kaarten delen, kantelen, kiezen */
+.setpacks { perspective:1100px; }
+.setpacks .rider { transform:translateY(var(--ty, 0)) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition:transform .45s var(--spring), box-shadow .3s, background .3s, opacity .4s, filter .4s; will-change:transform; }
+.setpacks .rider:hover { --ty:-4px; transition:transform .12s linear, box-shadow .3s, background .3s; box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--catc) 55%, transparent), 0 22px 40px -22px rgba(0,0,0,.95), 0 0 0 1px color-mix(in srgb, var(--catc) 18%, transparent); }
+.setpacks .rider.locked:hover { --ty:0; transform:none; }
+.rider .shine { position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .3s; background:radial-gradient(320px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--catc) 22%, transparent), transparent 55%); }
+.setpacks .rider:not(.locked):hover .shine { opacity:1; }
+.setpacks .rider:active:not(.locked) { transform:translateY(-1px) scale(.985); }
+/* nieuwe set: de kaarten worden één voor één gedeeld, alsof ze van een andere ploeg komen */
+.setpacks.deal .rider { animation:deal .7s var(--spring) both; animation-delay:calc(var(--i) * 70ms + 80ms); }
+.setpacks.deal .bar > div { animation:barin .9s var(--ease) both; animation-delay:calc(var(--i) * 70ms + 380ms); }
+@keyframes deal { from { opacity:0; transform:translate(46px, 28px) rotate(5deg) scale(.92); filter:blur(3px); } 60% { filter:none; } to { opacity:1; } }
+@keyframes barin { from { transform:scaleX(0); } }
+/* gekozen: de kaart licht op en schuift weg, de rest valt terug */
+.setpacks.picking .rider:not(.picked-now) { opacity:.28; filter:grayscale(.6); transform:scale(.96); }
+.rider.picked-now { animation:pickit .75s var(--ease) forwards; z-index:2; }
+@keyframes pickit { 0% { transform:none; } 35% { transform:translateY(-10px) scale(1.05); box-shadow:inset 0 0 0 2px var(--acc), 0 0 0 6px rgba(255,211,26,.18), 0 26px 50px -20px rgba(0,0,0,.9); } 100% { transform:translateY(30px) scale(.9); opacity:0; box-shadow:inset 0 0 0 2px var(--acc); } }
+/* keuze staat vast */
+.setpacks.decided .rider:not(.chosen) { opacity:.42; filter:grayscale(.5); }
+.rider.chosen { box-shadow:inset 0 0 0 2px var(--acc), 0 0 0 4px rgba(255,211,26,.12); }
+.rider .stamp { position:absolute; right:10px; top:10px; padding:3px 8px; border-radius:3px; background:var(--acc); color:var(--acc-ink); font-size:10.5px; font-weight:800; letter-spacing:1px; text-transform:uppercase; animation:stamp .55s var(--spring) both; animation-delay:.15s; }
+@keyframes stamp { from { opacity:0; transform:scale(1.8) rotate(-8deg); } to { opacity:1; transform:rotate(-3deg); } }
+.rider.chosen .pickcta { display:none; }
+/* nieuwe renner in je ploeg */
+tr.newrow td { animation:newrow 1.8s var(--ease) both; }
+@keyframes newrow { 0% { background:rgba(255,211,26,.22); } 100% { background:transparent; } }
+.setpacks .rider.locked:not(.chosen):hover { box-shadow:inset 0 0 0 1px var(--line); background:var(--s2); }

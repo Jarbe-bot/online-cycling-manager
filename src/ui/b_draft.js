@@ -49,34 +49,45 @@ function draftTurnHtml() {
 // ---------- v6: draft met sets ----------
 // iedereen kiest tegelijk één renner uit de set die voor hem ligt; daarna gaan de sets naar een andere ploeg
 const SET_SORT = { type: ['Type', (a, b) => CATS.indexOf(a.cat) - CATS.indexOf(b.cat) || a.name.localeCompare(b.name)] };
-let SETSORT = 'type';
+let SETSORT = 'type', LAST_DEAL = null, LAST_ROSTER = null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 function renderSetDraft() {
   const d = G.draft, s = ONLINE.state, set = d.set || [], mine = d.rosters[G.human] || [], choice = d.myChoice;
   const open = (s.game.waiting || []).includes(G.human);
   const sorter = SETSORT === 'type' ? SET_SORT.type[1] : (a, b) => b.pct[SETSORT] - a.pct[SETSORT];
   const sorted = set.slice().sort(sorter);
+  // animaties: nieuwe set = kaarten worden gedeeld; nieuwe renner in je ploeg = rij licht op
+  const dealKey = ONLINE.compId + ':' + d.round, deal = LAST_DEAL !== dealKey; LAST_DEAL = dealKey;
+  const rosterKey = ONLINE.compId + ':' + mine.length, newRow = LAST_ROSTER && LAST_ROSTER !== rosterKey && mine.length > 0; LAST_ROSTER = rosterKey;
   let h = setBarHtml();
   h += `<div class="card"><h2>${open ? 'Kies je renner' : 'Jouw keuze staat'} <span class="mut">ronde ${d.round + 1} van ${d.per}</span></h2>
     <div class="mut mb8">${d.round === 0 ? 'Dit is jouw set. Je kiest één renner; de rest gaat naar een andere ploeg.' : 'Deze set kreeg je van een andere ploeg: daar is al gekozen.'} Na elke ronde krijgt de zwakste ploeg de sterkste overgebleven set.</div>
-    <div class="row between mb12"><span class="mut">${G.scale === 'co' ? 'Scores 20–100 van CyclingOracle.' : 'Scores 0–99.'} 🤝 = ploegmaat van iemand in je ploeg (helpt ${Math.round(G.cfg.chem * 100)}% beter als knecht).<br>${statLegend()}</span><label class="mut row">Sorteer <select id="sort"><option value="type">type</option>${STATS.map(x => `<option value="${x[0]}"${SETSORT === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></label></div><div class="packs">`;
-  sorted.forEach(r => {
+    <div class="row between mb12"><span class="mut">${G.scale === 'co' ? 'Scores 20–100 van CyclingOracle.' : 'Scores 0–99.'} 🤝 = ploegmaat van iemand in je ploeg (helpt ${Math.round(G.cfg.chem * 100)}% beter als knecht).<br>${statLegend()}</span><label class="mut row">Sorteer <select id="sort"><option value="type">type</option>${STATS.map(x => `<option value="${x[0]}"${SETSORT === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></label></div><div class="packs setpacks${deal ? ' deal' : ''}${choice ? ' decided' : ''}">`;
+  sorted.forEach((r, i) => {
     const mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam), me = choice === r.id;
-    h += `<div class="rider cat-${r.cat}${mates.length ? ' chem' : ''}${open ? '' : ' locked'}${me ? ' chosen' : ''}" data-pick="${r.id}"><span class="pickcta">${me ? '✓ Gekozen' : 'Kies →'}</span><b>${esc(r.name)}</b><div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}${r.age ? ' · ' + r.age + ' jaar' : ''}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}<div class="small mt4">Sterk in: ${strongIn(r)}</div>${statBlock(r)}</div>`;
+    h += `<div class="rider cat-${r.cat}${mates.length ? ' chem' : ''}${open ? '' : ' locked'}${me ? ' chosen' : ''}" style="--i:${i}" data-pick="${r.id}"><i class="shine"></i>${me ? '<span class="stamp">✓ Gekozen</span>' : ''}<span class="pickcta">Kies →</span><b>${esc(r.name)}</b><div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}${r.age ? ' · ' + r.age + ' jaar' : ''}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}<div class="small mt4">Sterk in: ${strongIn(r)}</div>${statBlock(r)}</div>`;
   });
   h += '</div></div>';
   if (d.round > 0) h += lastRoundHtml();
-  h += `<div class="card"><h2>Jouw ploeg <span class="mut">${mine.length} van ${d.per}</span></h2>` + (mine.length ? '<div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Echte ploeg</th>' + STATS.map(x => `<th class="n">${STAT_SHORT[x[0]]}</th>`).join('') + '</tr>' + mine.map(r => `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td class="mut">${esc(r.realTeam || '')}${mine.some(m => m !== r && m.realTeam && m.realTeam === r.realTeam) ? ' 🤝' : ''}</td>` + STATS.map(x => `<td class="n">${r.pct[x[0]]}</td>`).join('') + '</tr>').join('') + '</table></div>' : '<div class="mut">Nog niemand gekozen.</div>') + '</div>';
+  h += `<div class="card"><h2>Jouw ploeg <span class="mut">${mine.length} van ${d.per}</span></h2>` + (mine.length ? '<div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Echte ploeg</th>' + STATS.map(x => `<th class="n">${STAT_SHORT[x[0]]}</th>`).join('') + '</tr>' + mine.map((r, i) => `<tr${newRow && i === mine.length - 1 ? ' class="newrow"' : ''}><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td class="mut">${esc(r.realTeam || '')}${mine.some(m => m !== r && m.realTeam && m.realTeam === r.realTeam) ? ' 🤝' : ''}</td>` + STATS.map(x => `<td class="n">${r.pct[x[0]]}</td>`).join('') + '</tr>').join('') + '</table></div>' : '<div class="mut">Nog niemand gekozen.</div>') + '</div>';
   h += courseHtml(G.course, false);
   paint(h, 'draft');
-  $('sort').onchange = e => { SETSORT = e.target.value; renderSetDraft(); };
+  $('sort').onchange = e => { SETSORT = e.target.value; LAST_DEAL = null; renderSetDraft(); };
+  // hover: de kaart kantelt licht mee met de muis, met een glans waar de muis staat
+  if (open && matchMedia('(hover: hover)').matches) document.querySelectorAll('.setpacks .rider').forEach(el => {
+    el.onmousemove = e => { const b = el.getBoundingClientRect(), x = (e.clientX - b.left) / b.width, y = (e.clientY - b.top) / b.height; el.style.setProperty('--rx', ((0.5 - y) * 7).toFixed(2) + 'deg'); el.style.setProperty('--ry', ((x - 0.5) * 9).toFixed(2) + 'deg'); el.style.setProperty('--mx', (x * 100).toFixed(1) + '%'); el.style.setProperty('--my', (y * 100).toFixed(1) + '%'); };
+    el.onmouseleave = () => { el.style.removeProperty('--rx'); el.style.removeProperty('--ry'); };
+  });
   document.querySelectorAll('[data-pick]').forEach(el => {
     if (!open) return;
     el.onclick = async () => {
       const r = set.find(x => x.id === +el.dataset.pick), mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam);
       const ok = await askDialog({ eyebrow: `Ronde ${d.round + 1} van ${d.per}`, title: esc(r.name), body: `<div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}${statBlock(r)}<div class="help mt8">Je keuze ligt vast. De anderen zien ze pas als de ronde voorbij is.</div>`, ok: 'Kiezen', cancel: 'Nog even kijken' });
       if (!ok) return;
-      el.classList.add('locked');
-      try { await api('pick', { id: ONLINE.compId, riderId: r.id }); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId); } catch (e) { await notify(e.message); openComp(ONLINE.compId); }
+      // keuze: de kaart licht op en schuift naar je ploeg, de rest valt weg
+      const packs = el.closest('.packs'); packs.classList.remove('deal'); packs.classList.add('picking'); el.classList.add('picked-now'); el.style.removeProperty('--rx'); el.style.removeProperty('--ry');
+      packs.querySelectorAll('.rider').forEach(x => { x.classList.add('locked'); x.onmousemove = null; });
+      try { await Promise.all([api('pick', { id: ONLINE.compId, riderId: r.id }), sleep(750)]); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId); } catch (e) { packs.classList.remove('picking'); el.classList.remove('picked-now'); await notify(e.message); openComp(ONLINE.compId); }
     };
   });
   tickClock();
