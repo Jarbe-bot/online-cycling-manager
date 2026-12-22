@@ -1166,7 +1166,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
   const f = log.full;
   add(`${nm(f[0].id)} won de rit${f[1] ? ' voor ' + nm(f[1].id) + (f[2] ? ' en ' + nm(f[2].id) : '') : ''}.`, mineR(f[0].id));
   if (log.leaders && log.leaders.gc !== prevGc) add(`${nm(log.leaders.gc)} neemt de leiding in het klassement.`, mineR(log.leaders.gc));
-  (log.out || []).filter(o => mineR(o.id) || ['kopman', 'shadow'].includes(byId[o.id].plan.role)).slice(0, 4).forEach(o => add(`${nm(o.id)} viel uit (${o.why}).`, mineR(o.id)));
+  (log.out || []).filter(o => mineR(o.id) || ['kopman', 'shadow'].includes(byId[o.id].plan.role)).slice(0, 4).forEach(o => add(`${nm(o.id)} ${({ 'opgave': 'kwam ten val en moest opgeven', 'opgave (uitgeput)': 'gaf uitgeput op', 'buiten tijd': 'kwam buiten de tijd binnen' })[o.why] || 'viel uit (' + o.why + ')'}.`, mineR(o.id)));
   return out;
 }
 function finishTour(g) {

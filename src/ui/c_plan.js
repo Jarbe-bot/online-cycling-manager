@@ -51,8 +51,10 @@ function predictionHtml(up) {
     rank.slice(0, 12).map((id, i) => { const r = G.byId[id]; return `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b></td><td class="mut">${teamTag(r.teamIdx)}</td><td class="mut">${CATN[r.cat]}</td><td class="n">${Math.round(r.stamina)}</td><td class="c-acc">${stars(i)}</td></tr>`; }).join('') + '</table></div></div>';
   if (fam !== 'TT') {
     const L = [];
-    const vb = ((G.cfg.vluchtBase[s.type] ?? G.cfg.vluchtBase[fam]) || 0) * 2.2;
-    L.push(['Vlucht', `Kans dat de vlucht het haalt: <b>${vb > 0.6 ? 'groot' : vb > 0.3 ? 'middelmatig' : 'klein'}</b>.${fam === 'F' ? ' De sprintersploegen rijden meestal achter de vlucht.' : ''}`]);
+    // gemeten in gesimuleerde rondes: hoe vaak de vlucht het haalt per soort rit
+    const vb = { F: 0.2, C: 0.27, HU: 0.44, MU: 0.25, M: 0.38, H: 0.65 }[s.type] ?? 0.3;
+    const why = vb < 0.25 ? ' De sprintersploegen rijden meestal achter de vlucht.' : vb >= 0.45 ? ' Weinig ploegen hebben er belang bij om ze terug te halen.' : ' Het hangt af van wie er mee zit en wie wil werken.';
+    L.push(['Vlucht', `Kans dat de vlucht het haalt: <b>${vb < 0.25 ? 'klein' : vb < 0.45 ? 'middelmatig' : 'groot'}</b>.${why}`]);
     if (fam === 'M' || s.type === 'HU' || (fam === 'H' && hillyOf(s) > 0.6)) {
       const gcTop = rank.slice(0, 6).map(id => G.byId[id]).filter(r => r.st.GC > 0.85).slice(0, 3);
       if (gcTop.length) L.push(['Wie maakt het hard', `${gcTop.map(r => `${teamTag(r.teamIdx)} <span class="mut">(${esc(r.name)})</span>`).join(', ')}. Sterke klassementsploegen maken de finale vaak zwaar.`]);
@@ -131,7 +133,7 @@ function riderEditor(r, x, ctx) {
 }
 function riderRow(r, x, ctx) {
   const { fam, sub, plan, gl, R, locked } = ctx;
-  if (r.out) return `<div class="rr rider-out"><div class="rr-head"><div class="rr-name"><b>${esc(r.name)}</b><span>${CATN[r.cat]} · ${r.out}</span></div></div></div>`;
+  if (r.out) return `<div class="rr rider-out"><div class="rr-head"><div class="rr-name"><b>${esc(r.name)}</b><span>${CATN[r.cat]} · ${OUT_TXT(r.out)}</span></div></div></div>`;
   const S = roleSummary(r, x, fam, sub, R), open = OPEN_RIDER === r.id && !locked, gel = plan.gels.includes(r.id);
   const warn = r.stamina < 35 && fam !== 'F' ? '<div class="warnline">Crisisgevaar: te weinig stamina voor een zware dag</div>' : '';
   return `<div class="rr${open && JUST_OPENED !== r.id ? ' open' : ''}" data-rr="${r.id}" style="--role:${ROLE_COL[S.key] || '#5d6068'}"><div class="rr-head" data-open="${r.id}">

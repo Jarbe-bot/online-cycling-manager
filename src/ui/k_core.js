@@ -2,6 +2,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtT = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + 'u' : '') + String(m).padStart(h ? 2 : 1, '0') + "'" + String(x).padStart(2, '0') + '"'; };
 const ROLE = { kopman: 'Kopman', knecht: 'Knecht', vlucht: 'Vlucht', vrij: 'Vrijbuiter', shadow: 'Schaduwkopman', grup: 'Groupetto', beschermd: 'Beschermd' };
+// waarom een renner uitviel, in gewone woorden
+const OUT_TXT = w => ({ 'opgave': 'gevallen, opgegeven', 'opgave (uitgeput)': 'uitgeput, opgegeven', 'buiten tijd': 'buiten de tijd' })[w] || w;
 const CATN = { GC: 'Ronderenner', CLB: 'Klimmer', SPR: 'Sprinter', HIL: 'Puncheur', CLS: 'Rouleur', TT: 'Tijdrijder' };
 const STATS = [['GC', 'Uithouding', '#4ade80'], ['CLB', 'Klimmen', '#f472b6'], ['HIL', 'Heuvels', '#c084fc'], ['SPR', 'Sprint', '#facc15'], ['CLS', 'Kracht', '#f87171'], ['TT', 'Tijdrit', '#60a5fa']];
 const fx = f => '×' + (f || 1).toFixed(2).replace('.', ',');

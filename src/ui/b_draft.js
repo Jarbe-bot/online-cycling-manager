@@ -31,7 +31,7 @@ function renderDraft() {
       const ok = await askDialog({ eyebrow: `Pick ${d.pick + 1} van ${d.per}`, title: esc(r.name), body: `<div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}${statBlock(r)}`, ok: 'Kiezen', cancel: 'Nog even kijken' });
       if (!ok) return;
       el.classList.add('locked');
-      try { await api('pick', { id: ONLINE.compId, riderId: r.id }); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId); } catch (e) { await notify(e.message); openComp(ONLINE.compId); }
+      try { const res = await api('pick', { id: ONLINE.compId, riderId: r.id }); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId, false, res && res.state); } catch (e) { await notify(e.message); openComp(ONLINE.compId); }
     };
   });
   tickClock();
@@ -87,7 +87,7 @@ function renderSetDraft() {
       // keuze: de kaart licht op en schuift naar je ploeg, de rest valt weg
       const packs = el.closest('.packs'); packs.classList.remove('deal'); packs.classList.add('picking'); el.classList.add('picked-now'); el.style.removeProperty('--rx'); el.style.removeProperty('--ry');
       packs.querySelectorAll('.rider').forEach(x => { x.classList.add('locked'); x.onmousemove = null; });
-      try { await Promise.all([api('pick', { id: ONLINE.compId, riderId: r.id }), sleep(750)]); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId); } catch (e) { packs.classList.remove('picking'); el.classList.remove('picked-now'); await notify(e.message); openComp(ONLINE.compId); }
+      try { const [res] = await Promise.all([api('pick', { id: ONLINE.compId, riderId: r.id }), sleep(650)]); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId, false, res && res.state); } catch (e) { packs.classList.remove('picking'); el.classList.remove('picked-now'); await notify(e.message); openComp(ONLINE.compId); }
     };
   });
   tickClock();

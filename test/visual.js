@@ -17,7 +17,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   bot('bart'); bot('pieter');
   const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
   const page = await browser.newPage(); await page.setRequestInterception(true); page.on('request', q => q.url().startsWith('http://localhost') ? q.continue() : q.abort());
-  const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
+  const errors = []; page.on('pageerror', e => { errors.push(e.message); if (errors.length < 3) console.log('PAGEERROR', e.message); }); page.on('dialog', d => d.accept());
   const shot = async (n, full) => { await wait(700); await page.screenshot({ path: `${out}/${n}.png`, fullPage: !!full }); };
   await page.setViewport({ width: 1366, height: 900 });
   await page.goto(BASE + '/'); await page.evaluate(() => localStorage.setItem('wm-test-user', 'jarne'));
@@ -47,8 +47,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   hold.pieter = false;
   for (let k = 0; k < 60; k++) { await wait(500); const no = await page.evaluate(() => ONLINE.state.comp.stage_no); if (no >= 1) break; }
   await page.waitForSelector('.live'); await wait(3500); await shot('v11-live');
-  await page.click('#liveFast'); await wait(6500); await shot('v12-live-finish');
-  await page.click('#liveSkip'); await shot('v13-uitslag', true);
+  await page.click('#liveFast'); await page.waitForFunction(() => document.querySelector('.liveprof.zoomed') || document.querySelector('#livePodium .podium'), { timeout: 60000 }); await wait(900); await shot('v12a-finale');
+  await wait(4500); await shot('v12b-finale-laat');
+  await page.waitForSelector('#livePodium .podium', { timeout: 150000 }); await shot('v12-live-finish');
+  // kopgroep testen: dezelfde rit, maar met drie renners die samen 50" voor de rest aankomen
+  await page.evaluate(() => { const L = JSON.parse(JSON.stringify(LASTLOG)); L.vluchtWon = false; L.vlucht = []; L.full.forEach((x, i) => x.gap = i < 3 ? i * 3 : i < 6 ? 40 + i : i < 120 ? 120 + i * 0.1 : 1500 + i * 0.1); L.no = 99; stopLive(); $('app').querySelector('.live') ? $('app').querySelector('.live').outerHTML = liveHtml(L) : 0; runLive(L, () => {}); window.__L = L; });
+  await page.waitForFunction(() => document.querySelector('.grp.sel') && !document.querySelector('.grp.sel.hide') && !document.querySelector('.grp.back.hide') && parseFloat(document.querySelector('.grp.sel').style.left) > 1, { timeout: 60000 }); await wait(900); await page.screenshot({ path: `${out}/v12c-kopgroep.png` });
+  await page.waitForFunction(() => document.querySelector('.liveprof.zoomed'), { timeout: 60000 }); await wait(6000); await page.screenshot({ path: `${out}/v12d-kopgroep-finale.png` });
+  await page.evaluate(() => stopLive()); await page.evaluate(() => openComp(ONLINE.compId, true)); await wait(800);
+  if (await page.$('#liveSkip')) await page.click('#liveSkip');
+  await shot('v13-uitslag', true);
   await page.click('[data-tab="stand"]'); await shot('v14-klassementen');
   // rit 2: een vrijbuiter maken en zijn reactielijst openen
   await page.evaluate(() => { TAB = 'plan'; renderStagePlan(); window.scrollTo(0, 0); }); await shot('v18-plan-rit2');

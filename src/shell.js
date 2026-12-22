@@ -118,7 +118,8 @@ async function renderHome(joinCode) {
   sessionStorage.removeItem('wm-join');
   paint('<div class="loading"><span></span></div>', 'loading');
   let mine = [];
-  try { mine = await api('mine', {}, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  let prefs = {};
+  try { [mine, prefs] = await Promise.all([api('mine', {}, 'GET'), api('prefs', {}, 'GET').catch(() => ({}))]); prefs = prefs || {}; } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
   const tempoForm = tempoFields() + `<label class="field"><span>Tijd per draftronde (minuten)</span><input id="pm" type="number" min="1" value="120"></label>`;
   paint(`<div id="errbox" class="err hide"></div>
   <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
@@ -126,8 +127,8 @@ async function renderHome(joinCode) {
   <div class="grid">
     <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
     <div>
-      <div class="card"><h2>Meedoen</h2><label class="field"><span>Code</span><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" class="code-input"></label><label class="field"><span>Naam van je ploeg</span><input id="jteam" placeholder="Bv. Bluebike - Watergroep"></label><div class="row between">${colorInputs('j', '#2f7bff', '#ffffff')}<button id="btnJoin"><span class="btn-label">Meedoen <span class="arrow">→</span></span></button></div></div>
-      <div class="card"><h2>Nieuwe competitie</h2><label class="field"><span>Naam van de competitie</span><input id="cname" placeholder="Bv. Tour van de vrienden"></label><label class="field"><span>Naam van je ploeg</span><input id="cteam" placeholder="Naam van je ploeg"></label><div class="field">${colorInputs('c', '#ffd400', '#111111')}</div>${tempoForm}<button id="btnCreate"><span class="btn-label">Competitie aanmaken <span class="arrow">→</span></span></button></div>
+      <div class="card"><h2>Meedoen</h2><label class="field"><span>Code</span><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" class="code-input"></label><label class="field"><span>Naam van je ploeg</span><input id="jteam" placeholder="Bv. Bluebike - Watergroep" value="${esc(prefs.teamName || '')}"></label><div class="row between">${colorInputs('j', prefs.color || '#2f7bff', prefs.color2 || '#ffffff')}<button id="btnJoin"><span class="btn-label">Meedoen <span class="arrow">→</span></span></button></div></div>
+      <div class="card"><h2>Nieuwe competitie</h2><label class="field"><span>Naam van de competitie</span><input id="cname" placeholder="Bv. Tour van de vrienden"></label><label class="field"><span>Naam van je ploeg</span><input id="cteam" placeholder="Naam van je ploeg" value="${esc(prefs.teamName || '')}"></label><div class="field">${colorInputs('c', prefs.color || '#ffd400', prefs.color2 || '#111111')}</div>${tempoForm}<button id="btnCreate"><span class="btn-label">Competitie aanmaken <span class="arrow">→</span></span></button></div>
     </div>
   </div>`, 'home');
   bindTempo();
@@ -156,11 +157,11 @@ function hydrate(s) {
 const stateKey = s => [s.comp.status, s.comp.stage_no, s.game && s.game.draft && s.game.draft.log ? s.game.draft.log.length : 0, s.game && s.game.waiting ? s.game.waiting.join(',') : '', s.game && s.game.draft ? s.game.draft.myChoice : '',
   s.comp.status === 'lobby' ? JSON.stringify([s.players.map(p => [p.name, p.color, p.color2]), (s.course || []).map(c => c.type + c.km), s.comp.settings, s.comp.name]) : ''].join('|');
 
-async function openComp(id, keepTab) {
+async function openComp(id, keepTab, pre) {
   ONLINE.compId = id;
-  if (!ONLINE.state || ONLINE.state.comp.id !== id) paint('<div class="loading"><span></span></div>', 'loading');
-  let s;
-  try { s = await api('state', { id }, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Terug</a>`; return; }
+  if (!pre && (!ONLINE.state || ONLINE.state.comp.id !== id)) paint('<div class="loading"><span></span></div>', 'loading');
+  let s = pre; // pre: de stand die de server net meestuurde (na een keuze), dan hoeven we niet opnieuw te vragen
+  if (!s) try { s = await api('state', { id }, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Terug</a>`; return; }
   const changed = !ONLINE.state || stateKey(ONLINE.state) !== stateKey(s);
   const prevStage = ONLINE.state && ONLINE.state.comp.id === id ? ONLINE.state.comp.stage_no : null;
   ONLINE.state = s;

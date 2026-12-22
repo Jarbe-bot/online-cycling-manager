@@ -29,6 +29,8 @@ const DEFAULT_CONFIG = {
   leaderEffort: 5,     // extra verbruik voor een kopman die vooraan finisht in heuvels en bergen
   isolation: { H: 0.08, M: 0.20, C: 0.05 }, // max. prestatieverlies voor een kopman zonder steun
   isolationNeed: 2.0,
+  wheel: { share: 0.8, p: 0.55, posW: 0.8, minSpr: 0.75 }, // v8: wiel zoeken in een massasprint
+  vluchtMax: { F: 5, C: 7, H: 10, HU: 9, M: 14, MU: 12 }, // v8: hoeveel renners er hoogstens in de vlucht mogen
   isolationStamina: 0.4,                     // tot 40% extra staminaverbruik voor een kopman zonder steun (zelf gaten dichtrijden)
   leaderControl: 0.5,                        // aandeel kopwerk dat de ploeg van het geel ook zonder vlucht moet doen (heuvel, berg, kasseien)
   softCap: null, // bv { from: 0.9, factor: 0.5 }: toppers boven 0.9 tellen maar half zo hard door
@@ -674,7 +676,7 @@ function simStage(state, stageNo, sub, detail) {
   if (p !== 'TT') {
     const tries = shuffle(all.filter(r => r.plan.role === 'vlucht'), rng); // ook vluchters met een doel (bergpunten/sprintpunten)
     tries.forEach(r => { const rb = teams[r.teamIdx].restBonus === 'aanval' ? cfg.rest.aanval.boost : 0; if (rng() < clamp(0.35 + rb + 0.4 * rouleur(r) * staminaMult(r.stamina), 0, 0.95)) vlucht.push(r); });
-    vlucht = vlucht.slice(0, 9);
+    vlucht = vlucht.slice(0, (cfg.vluchtMax && cfg.vluchtMax[sub]) || 9); // grootte hangt af van het terrein: op een vlakke rit laat het peloton er maar een handvol gaan
     // bollentrui verdedigen: alleen mee in de vlucht als daar een gevaar voor de bollentrui van de ploeg in zit
     all.filter(r => r.plan.defend === 'kom').forEach(r => {
       const ours = teams[r.teamIdx].riders.filter(x => !x.out).sort((a, b) => b.kom - a.kom)[0], ref = ours ? ours.kom : 0;
@@ -787,7 +789,23 @@ function simStage(state, stageNo, sub, detail) {
     const helpers = (supportOf[r.id] || []).sort((a, b) => a.plan.pos - b.plan.pos);
     let support = 0; helpers.forEach((h, i) => { if (ech.has(h.id) && !ech.has(r.id)) return; support += (cfg.knechtWeights[i] || 0) * knechtValue(h, sub) * staminaMult(h.stamina) * clamp(1 - (cfg.workFatigue || 0) * h.used, 0.6, 1) * (cfg.chem && h.realTeam && h.realTeam === r.realTeam ? 1 + cfg.chem : 1); });
     support *= clamp(1.4 - 0.45 * hardness, 0.6, 1.1); // in een harde koers houden knechten het minder lang vol
-    r.support = support;
+    r.support = support; r.helpN = helpers.length;
+  });
+  // v8: een sprinter zonder (genoeg) trein zoekt het wiel van de sterkste trein; lukt dat, dan krijgt hij een deel van die steun
+  if (cfg.wheel && p === 'F') {
+    const W = cfg.wheel, trains = all.filter(r => (r.plan.role === 'kopman' || r.plan.role === 'vrij') && r.st.SPR >= W.minSpr);
+    trains.forEach(r => {
+      r.wheel = null;
+      const best = Math.max(0, ...trains.filter(o => o.teamIdx !== r.teamIdx).map(o => o.support || 0));
+      const target = W.share * best;
+      if (target <= (r.support || 0)) return;
+      const pos = 0.5 * r.st.HIL + 0.5 * r.st.CLS; // vooraan zitten en een wiel houden
+      if (rng() < clamp(W.p + W.posW * (pos - 0.6), 0.2, 0.9)) { r.support = target; r.wheel = true; } else r.wheel = false;
+    });
+    log.sprinters = trains.map(r => ({ id: r.id, n: r.helpN, wheel: r.wheel ?? null }));
+  }
+  all.forEach(r => {
+    const support = r.support || 0;
     let m = staminaMult(r.stamina) * (1 + cfg.noise * gauss(rng));
     if (r.gel) m *= 1 + cfg.gel.boost;
     const tm = teams[r.teamIdx];
@@ -1386,7 +1404,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
   const f = log.full;
   add(`${nm(f[0].id)} won de rit${f[1] ? ' voor ' + nm(f[1].id) + (f[2] ? ' en ' + nm(f[2].id) : '') : ''}.`, mineR(f[0].id));
   if (log.leaders && log.leaders.gc !== prevGc) add(`${nm(log.leaders.gc)} neemt de leiding in het klassement.`, mineR(log.leaders.gc));
-  (log.out || []).filter(o => mineR(o.id) || ['kopman', 'shadow'].includes(byId[o.id].plan.role)).slice(0, 4).forEach(o => add(`${nm(o.id)} viel uit (${o.why}).`, mineR(o.id)));
+  (log.out || []).filter(o => mineR(o.id) || ['kopman', 'shadow'].includes(byId[o.id].plan.role)).slice(0, 4).forEach(o => add(`${nm(o.id)} ${({ 'opgave': 'kwam ten val en moest opgeven', 'opgave (uitgeput)': 'gaf uitgeput op', 'buiten tijd': 'kwam buiten de tijd binnen' })[o.why] || 'viel uit (' + o.why + ')'}.`, mineR(o.id)));
   return out;
 }
 function finishTour(g) {
