@@ -19,6 +19,12 @@ html = f"""<!DOCTYPE html>
 <title>Wielermanager</title>
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wielermanager">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 </head>
 <body>
 <header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>

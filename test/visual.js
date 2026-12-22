@@ -55,6 +55,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const rid = await page.evaluate(() => { const r = [...document.querySelectorAll('.rr[data-rr]')][2]; r.querySelector('.rr-head').click(); return +r.dataset.rr; });
   await wait(500);
   if (await page.$(`[data-setrole="${rid}:vrij"]`)) { await page.click(`[data-setrole="${rid}:vrij"]`); await wait(400); await page.evaluate(id => document.querySelector(`[data-rr="${id}"]`).scrollIntoView({ block: 'center' }), rid); await shot('v19-vrijbuiter'); }
+  // bergrit voorproeven: aanvalspunten met de inschatting van de assistent
+  for (const [ty, nm] of [['M', 'v20-aanvalspunten-berg'], ['H', 'v21-aanvalspunten-heuvel']]) {
+    const ok = await page.evaluate(ty => { const st = G.course.find(c => FAM[c.type] === ty); if (!st) return false; window.__up = window.__up || upcomingStage; upcomingStage = g => ({ stage: st, no: 9, restBefore: false }); PLAN = null; TAB = 'plan'; renderStagePlan();
+      const rows = [...document.querySelectorAll('.rr[data-rr]')]; const r = rows.find(x => /Kopman|Vrijbuiter|Sprint voor/.test(x.querySelector('.rr-head').textContent)) || rows[0]; if (!r.querySelector('.rr-edit')) r.querySelector('.rr-head').click(); return +r.dataset.rr; }, ty);
+    if (ok) { await wait(500); await page.evaluate(id => { const b = document.querySelector(`[data-setrole="${id}:kopman"]`); if (b && !b.classList.contains('on')) b.click(); }, ok); await wait(400); const info = await page.evaluate(id => { const el = document.querySelector('.atkseg'); if (el) { el.scrollIntoView({ block: 'center' }); return 'ok'; } const r = document.querySelector(`[data-rr="${id}"]`); return (r ? r.textContent : 'geen rij').slice(0, 300); }, ok); console.log(nm, info); await shot(nm); }
+  }
+  await page.evaluate(() => { if (window.__up) upcomingStage = window.__up; PLAN = null; renderStagePlan(); });
   if (await page.$('[data-ropen]')) { await page.click('[data-ropen]'); await shot('v06-reactielijst'); await page.click('#sheetDone'); }
   // gsm
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });

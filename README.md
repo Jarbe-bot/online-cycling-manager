@@ -82,11 +82,12 @@ Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`eng
 
 - **v3** (nieuwe competities): renners en cijfers van CyclingOracle (`riders-v3.json`, schaal 20-100). Herstel na elke rit volgens de rang in uithouding.
 
-- **v4** (nieuwe competities): zoals v3, maar de steun van knechten rekent met de gewone cijfers. In v3 gaven klassementsmannen te vaak op omdat hun knechten te zwak meetelden.
+- **v4**: zoals v3, maar de steun van knechten rekent met de gewone cijfers. In v3 gaven klassementsmannen te vaak op omdat hun knechten te zwak meetelden.
+- **v5** (nieuwe competities): je kiest waar op het parcours je kopman aanvalt: op een klim, in de afdaling erna, van ver op een vlakke rit, op de slotklim (aankomst bergop) of in de laatste kilometers. De kans hangt af van wat er nog komt na het aanvalspunt, of hij de klimmen ervoor overleeft, welke ploegen belang hebben om te jagen en hoe ver hij in het klassement staat. De assistent geeft per punt een inschatting. Lopende competities op v1–v4 houden de oude vaste momenten.
 
 ## De rennerslijst bijwerken
 
-Exporteer CyclingOracle naar `data/bron.xlsx` (Blad1: naam, ploeg, land, leeftijd; Blad2: alle stats) en voer `cd data && STRETCH=3 python3 bouw_renners.py` uit. Dat maakt `riders-v3.json` met de 340 sterkste renners van de ploegen in Blad1. Let op: een nieuwe lijst verandert de koers, dus maak er een nieuwe motorversie van (bv. `riders-v4.json` en `engines/v4.js`), anders herschrijf je lopende rondes.
+Exporteer CyclingOracle naar `data/bron.xlsx` (Blad1: naam, ploeg, land, leeftijd; Blad2: alle stats) en voer `cd data && STRETCH=3 python3 bouw_renners.py` uit. Dat maakt `riders-v3.json` met de 320 sterkste renners van de ploegen in Blad1. Let op: een nieuwe lijst verandert de koers, dus maak er een nieuwe motorversie van (bv. `riders-v4.json` en `engines/v4.js`), anders herschrijf je lopende rondes.
 
 ## Bouwen
 

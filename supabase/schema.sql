@@ -49,3 +49,27 @@ alter table plans enable row level security;
 -- Al een oudere versie geïnstalleerd? Dan volstaat dit:
 alter table members add column if not exists color text;
 alter table members add column if not exists color2 text;
+
+-- ---------- Pushmeldingen (nieuw) ----------
+-- de toestellen die meldingen willen krijgen
+create table if not exists push_subs (
+  endpoint text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  sub jsonb not null,
+  created_at timestamptz not null default now()
+);
+-- welke meldingen al verstuurd zijn (zodat niemand er twee keer een krijgt)
+create table if not exists notices (
+  comp_id uuid references competitions(id) on delete cascade,
+  key text not null,
+  created_at timestamptz not null default now(),
+  primary key (comp_id, key)
+);
+-- kleine instellingen van de app, zoals de sleutels om meldingen te ondertekenen
+create table if not exists app_kv (
+  key text primary key,
+  value jsonb not null
+);
+alter table push_subs enable row level security;
+alter table notices enable row level security;
+alter table app_kv enable row level security;

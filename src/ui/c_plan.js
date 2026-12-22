@@ -15,6 +15,7 @@ function seg(options, current, attr, id, cls = '') {
 function assistantLines(up, fam) {
   const S = suggestion(), R = S.roles, rank = favRank(up.stage), t = me(), alive = t.riders.filter(r => !r.out);
   const rk = id => rank.indexOf(id) + 1, L = [];
+  const ATKL = id => { const o = atkOptions(up.stage.type, 'kopman', up.stage).find(y => y[0] === id); return o ? (o[1] + (o[2] ? ' (' + o[2] + ')' : '')).toLowerCase() : id; };
   const ATKN = { slot: fam === 'M' ? 'op de slotklim' : 'in de finale', voorlaatste: fam === 'M' ? 'op de voorlaatste klim' : 'op de voorlaatste helling', eerste: 'van ver', laatste: 'in de laatste kilometers' };
   if (fam === 'TT') {
     const v = alive.filter(r => R[r.id].role === 'kopman');
@@ -22,7 +23,7 @@ function assistantLines(up, fam) {
   } else {
     alive.filter(r => R[r.id].role === 'kopman').forEach(r => {
       const k = rk(r.id), ks = alive.filter(x => R[x.id].protect === r.id).length;
-      L.push(`<b>${nmOf(r.id)}</b> rijdt voor de rit met ${ks} knecht${ks === 1 ? '' : 'en'}. ${k <= 3 ? `${k === 1 ? 'De grootste' : 'Een van de grootste'} kanshebber${k === 1 ? '' : 's'} (${k}e).` : k <= 12 ? `Hoort bij de kanshebbers (${k}e).` : `Winnen wordt moeilijk (${k}e), ereplaatsen leveren ook punten op.`}${fam !== 'F' && R[r.id].atk && R[r.id].atk !== 'geen' ? ` Aanvallen ${ATKN[R[r.id].atk]}.` : fam !== 'F' ? ' Afwachten en reageren.' : ''}`);
+      L.push(`<b>${nmOf(r.id)}</b> rijdt voor de rit met ${ks} knecht${ks === 1 ? '' : 'en'}. ${k <= 3 ? `${k === 1 ? 'De grootste' : 'Een van de grootste'} kanshebber${k === 1 ? '' : 's'} (${k}e).` : k <= 12 ? `Hoort bij de kanshebbers (${k}e).` : `Winnen wordt moeilijk (${k}e), ereplaatsen leveren ook punten op.`}${fam !== 'F' && R[r.id].atk && R[r.id].atk !== 'geen' ? ` Aanvallen: ${V5() ? ATKL(R[r.id].atk) : ATKN[R[r.id].atk]}.` : fam !== 'F' ? ' Afwachten en reageren.' : ''}`);
     });
     alive.filter(r => R[r.id].role === 'beschermd').forEach(r => L.push(`<b>${nmOf(r.id)}</b> blijft beschermd in het peloton en spaart zich.`));
     alive.filter(r => R[r.id].role === 'vrij').forEach(r => L.push(`<b>${nmOf(r.id)}</b> krijgt vrijheid in de finale (${rk(r.id)}e kanshebber).`));
@@ -115,6 +116,13 @@ function riderEditor(r, x, ctx) {
   const atkO = ATK_ROLES.includes(x.role) ? atkOptions(sub, x.role) : [];
   if (atkO.length) {
     const av = x.atk || 'geen';
+    if (fam !== 'F' && V5()) {
+      // v5: aanvalspunten op het parcours, met de inschatting van de assistent
+      const st = upcomingStage(G).stage, P = attackPoints(st), odds = atkOdds(r, st), best = bestAtk(odds), cur = P.find(p => p.id === av);
+      const opts = atkO.map(([id, l, sm]) => [id, l, [sm, odds && odds[id] ? chanceWord(odds[id].p) : '', id === best ? '<b class="atk-star">★ assistent</b>' : ''].filter(Boolean).join(' · ')]);
+      const mark = cur && cur.kind !== 'geen' ? `<div class="pm atkpt" style="left:${(cur.at / st.km * 100).toFixed(2)}%;bottom:0"><i>${esc(shortName(r.name))}</i></div>` : '';
+      h += `<div><div class="sub-h">${x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : 'Aanvallen'}</div>${profileTv(st, { h: 64, axis: false, extra: mark })}${seg(opts, av, 'atk', r.id, 'block atkseg')}<div class="help">${av === 'vrij' ? ATK_HELP.vrij : cur ? atkHelpV5(cur, st) : ''}${odds && odds[av] ? '<br><span class="atk-why">' + atkWhy(odds[av], r) + '</span>' : ''}${best !== av ? `<br><span class="atk-why">De assistent kiest: ${esc((atkO.find(o => o[0] === best) || [, 'niet aanvallen'])[1])}.</span>` : ''}</div></div>`;
+    } else
     h += `<div><div class="sub-h">${x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : fam === 'F' ? 'Sprint' : 'Aanvallen'}</div>${seg(atkO, av, 'atk', r.id)}<div class="help">${ATK_HELP[av] || ''}</div></div>`;
     if (fam !== 'F') h += `<div class="row between"><span>Reageert op <b>${(x.react || []).length}</b> renner${(x.react || []).length === 1 ? '' : 's'} uit zijn reactielijst</span><button class="sec sm" data-ropen="${r.id}"><span class="btn-label">Reactielijst <span class="arrow">→</span></span></button></div>`;
   }

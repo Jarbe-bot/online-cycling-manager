@@ -23,6 +23,7 @@ const DEFAULT_CONFIG = {
   komThreatMargin: 25, // een vluchter met minder dan 25 bergpunten achterstand bedreigt de bollentrui   // de ploeg van het geel jaagt pas als een vluchter op minder dan 10 minuten staat (of als de kopman de rit wil)
   luck: { badDay: 0.025, puncture: { F: 0.01, H: 0.015, M: 0.01, C: 0.07, TT: 0.01 }, crash: { F: 0.012, H: 0.01, M: 0.008, C: 0.03, TT: 0.003 } },
   exhaustion: [[8, 0.35], [15, 0.10], [25, 0.03]], // opgavekans bij stamina onder deze grens
+  attackPoints: true, // v5: aanvallen op een punt van het parcours (klim, afdaling, afstand) in plaats van een vast moment
   chasedGap: [20, 150], // v2: wordt de vlucht achtervolgd en haalt ze het toch, dan is de voorsprong klein (s)
   aiRest: 24, // v2: AI-renners onder deze stamina sparen zich (groupetto), behalve de kopman
   leaderEffort: 5,     // extra verbruik voor een kopman die vooraan finisht in heuvels en bergen
@@ -331,6 +332,117 @@ function teamStrength(roster, cw) {
   return roster.map(val).sort((a, b) => b - a).reduce((a, v, i) => a + v * (W[i] || 0.1), 0);
 }
 
+
+// ---------- v5: aanvallen op een gekozen punt van het parcours ----------
+// afstelling van de aanvalskans (zie test: elke keuze moet voor iemand de beste zijn)
+const ATK_MODEL = { k: 7, far: 110, chase: 0.4, base: 0.2, punch: -0.3, ref: 3, free: 0.8, g0: 0.02 };
+const CLIMB_LEN = { HC: 14, '1': 10, '2': 6, '3': 4, '4': 2 };
+const CLIMB_W = { HC: 3, '1': 2.2, '2': 1.4, '3': 0.8, '4': 0.4 };
+const CAT_TXT = c => c === 'HC' ? 'klim buiten categorie' : 'klim van ' + c + (c === '1' ? 'e' : 'e') + ' categorie';
+// de mogelijke aanvalspunten van een rit, met de kilometer waar de aanval valt
+function attackPoints(detail) {
+  const km = (detail && detail.km) || 180, fam = FAM[detail && detail.type] || 'H';
+  if (fam === 'TT') return [];
+  if (fam === 'F') return [{ id: 'geen', kind: 'geen', at: km }, { id: 'slot', kind: 'sprint', at: km - 1 }, { id: 'laatste', kind: 'laatste', at: km - 2 }];
+  const cl = ((detail && detail.climbKm) || []).map((k, i) => ({ k: Math.min(k, km), cat: detail.climbs[i] })).sort((a, b) => a.k - b.k);
+  const pts = [{ id: 'geen', kind: 'geen', at: km }];
+  cl.forEach((c, i) => {
+    const fin = c.k >= km - 1, start = Math.max(0, c.k - CLIMB_LEN[c.cat]);
+    pts.push({ id: 'c' + i, kind: fin ? 'fin' : 'climb', at: Math.round((start + c.k) / 2), cat: c.cat, top: c.k, fin });
+    if (!fin && c.cat !== '4') { const nx = cl[i + 1] ? cl[i + 1].k - CLIMB_LEN[cl[i + 1].cat] : km; if (nx - c.k > 6) pts.push({ id: 'd' + i, kind: 'descent', at: Math.round(c.k + Math.min(6, (nx - c.k) / 3)), cat: c.cat, top: c.k }); }
+  });
+  if (!cl.length) [60, 30, 12].filter(d => d < km - 10).forEach(d => pts.push({ id: 'v' + d, kind: 'flat', at: km - d }));
+  pts.push({ id: 'laatste', kind: 'laatste', at: km - 2 });
+  return pts;
+}
+// oude keuzes (v4 en vroeger) omzetten naar een punt
+function legacyAtk(detail, id) {
+  if (!id || id === 'vrij' || /^[cdv]\d+$/.test(id) || ['geen', 'laatste', 'slot'].includes(id) && FAM[detail && detail.type] === 'F') return id;
+  const pts = attackPoints(detail).filter(x => x.kind === 'climb' || x.kind === 'fin' || x.kind === 'flat');
+  if (!pts.length) return id === 'slot' ? 'laatste' : id === 'geen' || id === 'laatste' ? id : 'geen';
+  if (id === 'eerste') return pts[0].id;
+  if (id === 'voorlaatste') return (pts[pts.length - 2] || pts[0]).id;
+  if (id === 'slot') return pts[pts.length - 1].id;
+  return id;
+}
+// wat er tussen het aanvalspunt en de meet nog komt
+function remainingTerrain(detail, at, to) {
+  const km = to != null ? to : (detail && detail.km) || 180;
+  let diff = 0, climbKm = 0, mtn = 0;
+  ((detail && detail.climbKm) || []).forEach((k, i) => {
+    const cat = detail.climbs[i], len = CLIMB_LEN[cat], start = k - len;
+    if (k <= at || start >= km) return;
+    const frac = (Math.min(k, km) - Math.max(at, start)) / len;
+    diff += CLIMB_W[cat] * frac; climbKm += len * frac; mtn += CLIMB_W[cat] * frac * (cat === 'HC' || cat === '1' ? 1 : cat === '2' ? 0.5 : 0);
+  });
+  const R = Math.max(1, km - at), flat = Math.max(0, R - climbKm);
+  return { R, diff, flat, climbShare: diff / (diff + flat / 25 + 1e-9), mtnShare: diff ? mtn / diff : 0 };
+}
+// hoe sterk een renner is voor wat er nog komt
+function attackStrength(r, ter, kind) {
+  const s = r.st;
+  if (kind === 'laatste') return 0.6 * s.HIL + 0.4 * s.SPR;
+  const climb = ter.mtnShare * s.CLB + (1 - ter.mtnShare) * (0.65 * s.HIL + 0.35 * s.CLB);
+  return ter.climbShare * climb + (1 - ter.climbShare) * (0.55 * s.TT + 0.45 * s.CLS);
+}
+// de kans dat een aanval lukt en waarom (ook gebruikt door de assistent)
+function attackChance(a, pt, detail, ctx) {
+  const { group, hardness = 1, gcLead = null, satellite = false, favRank = 99, sprintFinish = false, leadTime = null } = ctx;
+  const ter = remainingTerrain(detail, pt.at), kind = pt.kind;
+  const mine = x => staminaMult(x.stamina) * (1 - Math.min(0.12, 0.004 * (x.used || 0)));
+  const Sa = attackStrength(a, ter, kind) * mine(a);
+  const others = group.filter(o => o !== a && o.teamIdx !== a.teamIdx);
+  const AM = ATK_MODEL, ss = others.map(o => attackStrength(o, ter, kind) * mine(o)).sort((x, y) => y - x);
+  const Sb = Math.max(0.01, ss[Math.min(ss.length - 1, AM.ref - 1)] || 0.01); // vergeleken met de besten van de groep (de favorieten volgen elkaar ook)
+  const rel = Sa / Sb;
+  // eerst moet hij er nog bij zijn: wie op de klimmen ervoor gelost wordt, kan niet meer aanvallen
+  const pre = remainingTerrain(detail, 0, pt.at);
+  let surv = 1;
+  if (pre.diff > 0.3) {
+    const sp = o => (pre.mtnShare * o.st.CLB + (1 - pre.mtnShare) * (0.65 * o.st.HIL + 0.35 * o.st.CLB)) * mine(o);
+    const sb = others.map(sp).sort((x, y) => y - x), relPre = sp(a) / Math.max(0.01, sb[Math.min(sb.length - 1, 9)] || 0.01); // bij de eerste tien op de klimmen?
+    surv = 1 - Math.min(1, pre.diff / 3) * (1 - clamp((relPre - 0.8) / 0.18, 0, 1));
+  }
+  // wie heeft er belang bij om te jagen?
+  const teams = new Set();
+  others.forEach(o => {
+    const t = o.teamIdx;
+    if (gcLead != null && o.plan && (o.plan.role === 'kopman' || o.plan.role === 'beschermd') && a.gcTime - o.gcTime < 180) teams.add(t); // de aanvaller bedreigt hun klassement
+    if (sprintFinish && o.st.SPR > 0.85 && o.plan && o.plan.role === 'kopman') teams.add(t); // ze willen een sprint
+  });
+  const flatness = 1 - ter.climbShare;
+  const chase = teams.size * (0.25 + 0.75 * flatness) * clamp(1.3 - 0.4 * hardness, 0.7, 1.1); // een uitgedund peloton heeft minder knechten om te jagen
+  const marked = favRank <= 3 ? -0.8 * flatness : 0.25 * flatness; // een favoriet wordt gevolgd, een outsider krijgt ruimte (vooral als het niet bergop gaat)
+  const far = kind === 'laatste' ? 0 : -ter.R / AM.far;
+  const freedom = leadTime == null || kind === 'laatste' ? 0 : AM.free * clamp((a.gcTime - leadTime - 300) / 900, 0, 1); // ver in het klassement: niemand rijdt erachter
+  let z = AM.k * (rel - 1) - AM.chase * chase + marked + far + freedom + (satellite && ter.R > 20 ? 0.7 : 0) + (kind === 'laatste' ? AM.punch : AM.base);
+  const p = clamp(surv / (1 + Math.exp(-z)), 0.02, 0.85);
+  const gain = kind === 'laatste' ? 0.02 : Math.min(0.075, AM.g0 + 0.0009 * ter.R) * (1 + 2 * Math.max(0, rel - 1));
+  const lose = kind === 'laatste' ? 0.004 : Math.min(0.03, 0.004 + 0.00035 * ter.R);
+  const cost = kind === 'laatste' ? 1 : Math.min(8, 1 + 0.06 * ter.R);
+  return { p, gain, lose, cost, rel, surv, chase: teams.size, ter };
+}
+
+// AI en assistent: welk aanvalspunt loont voor deze renner? (verwachte winst min risico; soms gewoon volgen)
+function attackOptions(r, detail, state, sub) {
+  const all = state.teams.flatMap(t => t.riders.filter(x => !x.out));
+  TERRAIN = hillyOf(detail);
+  const group = all.slice().sort((a, b) => basePerf(b, sub) * staminaMult(b.stamina) - basePerf(a, sub) * staminaMult(a.stamina)).slice(0, 25);
+  if (!group.includes(r)) group.push(r);
+  const favRank = group.indexOf(r) + 1;
+  const sat = false, lastFlat = remainingTerrain(detail, (detail.km || 180) - 15).climbShare < 0.3;
+  return attackPoints(detail).filter(x => x.kind !== 'geen').map(pt => {
+    const c = attackChance(r, pt, detail, { group, hardness: 1, gcLead: state.gcLeader, satellite: sat, favRank, sprintFinish: lastFlat, leadTime: state.gcLeader && state.byId[state.gcLeader] ? state.byId[state.gcLeader].gcTime : null });
+    return { id: pt.id, pt, p: c.p, ev: c.p * c.gain - (1 - c.p) * c.lose - 0.0012 * c.cost, c };
+  });
+}
+function aiChooseAttack(r, detail, state, sub, rng) {
+  const opts = attackOptions(r, detail, state, sub).filter(o => o.ev > 0.001);
+  if (!opts.length) return 'geen';
+  const w = { geen: 0.004 }; opts.forEach(o => w[o.id] = o.ev * o.ev * 1000);
+  return pickW(w, rng);
+}
+
 // ---------- AI-tactiek per etappe ----------
 // Doelen kiezen op basis van de renners die de ploeg echt heeft (na de draft) en bijsturen tijdens de ronde.
 function teamCore(team) {
@@ -526,7 +638,10 @@ function simStage(state, stageNo, sub, detail) {
       if (r.out || p === 'TT' || !cfg.attack || !['kopman', 'vrij', 'shadow', 'vlucht'].includes(r.plan.role)) return;
       if (human) {
         const x = (hp.roles && hp.roles[r.id]) || {};
-        r.atk = x.atk || 'geen'; r.react = new Set(x.react || []);
+        r.atk = p === 'F' ? x.atk || 'geen' : legacyAtk(detail, x.atk || 'geen'); r.react = new Set(x.react || []);
+      } else if (p !== 'F' && cfg.attackPoints) {
+        r.atk = aiChooseAttack(r, detail, state, sub, rng);
+        r.react = defaultReact(r, state, p);
       } else {
         const rel = basePerf(r, sub) * staminaMult(r.stamina) / topK;
         r.atk = p === 'F' ? pickW(rel > 0.95 ? { geen: 0.65, slot: 0.3, laatste: 0.05 } : { geen: 0.5, slot: 0.3, laatste: 0.2 }, rng)
@@ -535,7 +650,7 @@ function simStage(state, stageNo, sub, detail) {
           : pickW({ geen: 0.25, eerste: 0.15, voorlaatste: 0.3, slot: 0.2, laatste: 0.1 }, rng);
         r.react = defaultReact(r, state, p);
       }
-      if (r.atk === 'vrij') r.atk = pickW(p === 'F' ? { laatste: 0.6, slot: 0.4 } : { eerste: 0.1, voorlaatste: 0.35, slot: 0.35, laatste: 0.2 }, rng);
+      if (r.atk === 'vrij') r.atk = p !== 'F' && cfg.attackPoints ? aiChooseAttack(r, detail, state, sub, rng) : pickW(p === 'F' ? { laatste: 0.6, slot: 0.4 } : { eerste: 0.1, voorlaatste: 0.35, slot: 0.35, laatste: 0.2 }, rng);
       r.tac = r.atk;
     });
   });
@@ -758,8 +873,43 @@ function simStage(state, stageNo, sub, detail) {
     });
     cont.forEach(r => { perf[r.id] *= 1 + delta[r.id]; if (MOM.includes(r.atk) || reacted.has(r.id)) tacLog.push({ id: r.id, tac: r.atk, d: Math.round(delta[r.id] * 1000) / 1000, reacted: reacted.has(r.id) }); });
   };
-  if (log.vluchtWon) attacks(vlucht, true);
-  attacks(all.filter(r => !(log.vluchtWon && vlucht.includes(r))), false);
+  // v5: in heuvels, bergen en op kasseien vallen renners aan op een gekozen punt van het parcours
+  const attacksAt = (group, isBreak) => {
+    if (group.length < 2) return;
+    const km = (detail && detail.km) || 180, P = attackPoints(detail || { type: sub, km });
+    const best = Math.max(...group.map(r => perf[r.id]));
+    const cont = group.filter(r => !ech.has(r.id) && perf[r.id] >= best * (1 - AT.window) && r.plan.role !== 'grup' && r.plan.role !== 'beschermd');
+    const sc = AT.famScale[sub] ?? AT.famScale[p] ?? 1;
+    const delta = {}; cont.forEach(r => delta[r.id] = 0);
+    const away = new Set(), reacted = new Set();
+    const ptOf = r => P.find(x => x.id === r.atk && x.kind !== 'geen');
+    const rankOf = {}; cont.slice().sort((a, b) => perf[b.id] - perf[a.id]).forEach((r, i) => rankOf[r.id] = i + 1);
+    const lastFlat = remainingTerrain(detail || { km }, km - 15).climbShare < 0.3;
+    cont.filter(ptOf).sort((a, b) => ptOf(a).at - ptOf(b).at || rng() - 0.5).forEach(a => {
+      const pt = ptOf(a);
+      if (away.has(a.id) && pt.kind !== 'laatste') return; // zit al vooraan
+      const resp = cont.filter(o => o !== a && o.teamIdx !== a.teamIdx && o.react && o.react.has(a.id) && !away.has(o.id));
+      const followers = [], dropped = [], pa = perf[a.id] * (1 + delta[a.id]);
+      resp.forEach(o => { reacted.add(o.id); const po = perf[o.id] * (1 + delta[o.id]) * (0.97 + 0.06 * rng()); if (po >= pa * 0.985) followers.push(o); else dropped.push(o); });
+      const sat = !isBreak && log.vlucht.length && vlucht.some(v => v.teamIdx === a.teamIdx && v !== a);
+      const ch = attackChance(a, pt, detail || { km, type: sub }, { group: cont.filter(o => !away.has(o.id) || o === a), hardness, gcLead: gcLeaderId, satellite: sat, favRank: rankOf[a.id], sprintFinish: lastFlat, leadTime: gcLeaderId && state.byId[gcLeaderId] ? state.byId[gcLeaderId].gcTime : null });
+      const entry = { id: a.id, m: pt.id, kind: pt.kind, at: pt.at, cat: pt.cat, followers: followers.map(x => x.id), dropped: dropped.map(x => x.id), ok: false, cost: ch.cost, chance: Math.round(ch.p * 100) };
+      dropped.forEach(o => delta[o.id] -= 0.01 * sc);
+      let pr = ch.p * (followers.length ? 0.85 : 1); // met meer renners vooraan wordt het een groepje
+      entry.ok = rng() < pr;
+      if (entry.ok) {
+        const gain = ch.gain * sc * (0.6 + 0.8 * rng());
+        delta[a.id] += gain * (followers.length ? 0.8 : 1); followers.forEach(o => { delta[o.id] += gain * 0.75; away.add(o.id); }); away.add(a.id);
+        // vroeg aangevallen terwijl de vlucht vooruit blijft: hij springt naar de kopgroep
+        if (!isBreak && log.vluchtWon && pt.at < 0.55 * km) { [a, ...followers].forEach(x => { if (!vlucht.includes(x)) { vlucht.push(x); log.vlucht.push(x.id); } }); entry.joined = true; }
+      } else delta[a.id] -= ch.lose * sc;
+      atkLog.push(entry);
+    });
+    cont.forEach(r => { perf[r.id] *= 1 + delta[r.id]; if (ptOf(r) || reacted.has(r.id)) tacLog.push({ id: r.id, tac: r.atk, d: Math.round(delta[r.id] * 1000) / 1000, reacted: reacted.has(r.id) }); });
+  };
+  const atkFn = p !== 'F' && cfg.attackPoints ? attacksAt : attacks;
+  if (log.vluchtWon) atkFn(vlucht, true);
+  atkFn(all.filter(r => !(log.vluchtWon && vlucht.includes(r))), false);
   const peloton = lottery(all.filter(r => !(log.vluchtWon && vlucht.includes(r))).sort((a, b) => perf[b.id] - perf[a.id]));
   if (log.vluchtWon) order = lottery(vlucht.slice().sort((a, b) => perf[b.id] - perf[a.id])).concat(peloton);
   else order = peloton;
@@ -824,7 +974,7 @@ function simStage(state, stageNo, sub, detail) {
     c *= role === 'grup' ? 1 + (hardness - 1) * 0.5 : hardness;
     if (role === 'knecht' && (log.refused || []).includes(r.teamIdx)) c *= cfg.letReward || 1; // niet meewerken spaart de knechten
     const tl = tacLog.find(x => x.id === r.id);
-    if (tl && cfg.attack) { const ae = atkLog.find(x => x.id === r.id); if (ae) c += cfg.attack.cost[ae.m] || 0; if (tl.reacted) c += cfg.attack.react || 0; }
+    if (tl && cfg.attack) { const ae = atkLog.find(x => x.id === r.id); if (ae) c += ae.cost ?? (cfg.attack.cost[ae.m] || 0); if (tl.reacted) c += cfg.attack.react || 0; }
     if (role === 'kopman' && (p === 'M' || p === 'H')) { const fi = finishers.indexOf(r); if (fi >= 0 && fi < 10) c += (cfg.leaderEffort || 0) * hardness; }
     r.stamina = clamp(r.stamina - c, 0, 100); r.lastCost = c;
     (r.hist ||= []).push({ no: stageNo, role: r.plan.role, st: Math.round(r.stamina), cost: Math.round(c) });
@@ -1095,10 +1245,11 @@ const TAC_NAME = {
   M: { vroeg: 'een vroege aanval op de voorlaatste klim', slot: 'een aanval op de slotklim', wacht: 'in het wiel wachten', afdaling: 'een aanval in de afdaling' },
   X: { vroeg: 'een vroege aanval', slot: 'een aanval in de finale', wacht: 'in het wiel wachten', afdaling: 'een aanval in de afdaling' }
 };
+const atkPhrase = (a, p) => a.joined ? 'sprong naar de kopgroep' : a.kind === 'climb' ? 'viel aan op de ' + CAT_TXT(a.cat) : a.kind === 'descent' ? 'viel aan in de afdaling van de ' + CAT_TXT(a.cat) : a.kind === 'fin' ? 'viel aan op de slotklim' : a.kind === 'flat' ? 'ging er van ver vandoor' : 'viel aan in de laatste kilometers';
 function buildStory(g, log, prevGc, viewer = g.human) {
   const { byId, teams } = g, p = log.profile, out = [];
   const nm = id => byId[id].name, tn = ti => teams[ti].name, mineR = id => byId[id].teamIdx === viewer, mineT = ti => ti === viewer;
-  const add = (txt, me) => out.push({ t: txt, me: !!me });
+  const add = (txt, me) => out.push({ t: txt, me: !!me }), out_ = out;
   const list = ids => { const n = ids.map(nm); return n.length <= 1 ? n.join('') : n.slice(0, -1).join(', ') + ' en ' + n[n.length - 1]; };
   const tl = tis => { const n = tis.map(tn); return n.length <= 1 ? n.join('') : n.slice(0, -1).join(', ') + ' en ' + n[n.length - 1]; };
   const W = log.weather || {};
@@ -1137,7 +1288,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
     const told = new Set();
     (log.attacks || []).filter(a => top3.includes(a.id) || mineR(a.id) || a.followers.some(mineR) || (top.includes(a.id) && a.followers.some(id => top3.includes(id)))).slice(0, 4).forEach(a => {
       const i = posOf(a.id); if (i < 0) return;
-      const t = `${nm(a.id)} ${MN[a.m] || 'viel aan'}`;
+      const t = `${nm(a.id)} ${a.kind ? atkPhrase(a, p) : MN[a.m] || 'viel aan'}`;
       let re = '';
       if (a.followers.length) re += ` ${list(a.followers.slice(0, 3))} ${a.followers.length > 1 ? 'reageerden' : 'reageerde'}.`;
       const dr = a.dropped.filter(id => mineR(id) || top3.includes(id));
@@ -1153,6 +1304,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
       else out = `, maar zat er nadien door (${i + 1}e op ${fmtS(F[i].gap)})`;
       told.add(a.id);
       add(`${t}${out}.${re}`, mineR(a.id) || a.followers.some(mineR) || a.dropped.some(mineR));
+      if (a.at && log.detail && log.detail.km) out_[out_.length - 1].p = Math.min(0.97, a.at / log.detail.km); // waar op het parcours (voor de live-uitzending)
     });
     // hoe de rit beslist werd, volgens de tijden
     if (p !== 'F') {
@@ -1215,4 +1367,4 @@ function simBatch(rawRiders, n, opts = {}) {
   return { n, agg, goalAgg, seatAgg, prof, outPct: outs / riders, winnerRoles, gcWinStrat };
 }
 
-if (typeof module !== 'undefined') module.exports = { AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };
+if (typeof module !== 'undefined') module.exports = { ATK_MODEL, attackPoints, attackOptions, attackChance, legacyAtk, remainingTerrain, AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };

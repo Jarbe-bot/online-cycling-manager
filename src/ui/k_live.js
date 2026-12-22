@@ -19,13 +19,14 @@ function liveTimeline(s) {
     if (/viel al aan op de eerste/.test(x)) return 0.6;
     if (/voorlaatste/.test(x)) return 0.8;
     if (/ingelopen/.test(x)) return 0.86;
+    if (/sprong naar de kopgroep/.test(x)) return 0.5;
     if (/slotklim|laatste helling|in de finale|van ver/.test(x)) return 0.93;
     if (/laatste kilometers|vlak voor de sprint|reed in de finale weg/.test(x)) return 0.97;
     if (/bleef voor tot/.test(x)) return 0.96;
     if (/kopgroep van|sprint van een groep|zat niet bij de besten/.test(x)) return 0.985;
     if (/won de rit|neemt de leiding/.test(x)) return 1.01;
     return 0.5; };
-  story.forEach(t => ev.push({ p: at(t), html: esc(t.t), me: t.me, fin: /won de rit|neemt de leiding/.test(t.t) }));
+  story.forEach(t => ev.push({ p: t.p != null ? t.p : at(t), html: esc(t.t), me: t.me, fin: /won de rit|neemt de leiding/.test(t.t) }));
   (s.route || []).forEach(r => { if (r.finish || !r.ids.length) return; ev.push({ p: Math.min(0.98, r.km / km), html: `${r.kind === 'sprint' ? '🟢 Tussensprint' : '⛰ Bergprijs ' + (r.cat === 'HC' ? 'buiten categorie' : 'cat. ' + r.cat)} (km ${r.km}): ${r.ids.map(nm).join(', ')}`, me: r.ids.some(id => G.byId[id] && G.byId[id].teamIdx === G.human) }); });
   if (s.profile !== 'TT') ev.push({ p: 0.0, html: `Het startschot is gegeven: ${km} km te gaan.` });
   return ev.sort((a, b) => a.p - b.p);

@@ -599,3 +599,14 @@ button.bell.on { color:var(--acc); box-shadow:inset 0 0 0 1px rgba(255,211,26,.5
 .cp-f label span { color:var(--mut); font-weight:700; }
 .cp-f input { border:0; background:transparent; width:100%; padding:8px 8px 8px 4px; font-variant-numeric:tabular-nums; text-transform:uppercase; letter-spacing:1px; }
 .cp-f input:focus { background:transparent; }
+
+/* v5: aanvalspunten */
+.seg.block.atkseg{grid-template-columns:1fr;gap:4px}
+.seg.block.atkseg button{flex-direction:row;justify-content:space-between;align-items:center;padding:8px 12px}
+.seg.block.atkseg button small{text-align:right}
+.atk-star{color:var(--acc,#ffd31a);font-weight:700}
+.atk-why{color:var(--mut,#9aa1ad);font-size:.92em}
+.pm.atkpt{transform:translateX(-50%);top:0;bottom:0!important;width:0;border-left:2px dashed var(--acc,#ffd31a);pointer-events:none}
+.pm.atkpt i{position:absolute;top:2px;left:4px;white-space:nowrap;font-style:normal;font-size:10px;font-weight:700;background:var(--acc,#ffd31a);color:#0b0c0e;padding:1px 5px;border-radius:3px}
+.pm.atkpt::after{display:none}
+.pm.atkpt i{display:block;height:auto;min-width:0;box-shadow:none;border-radius:3px}

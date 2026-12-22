@@ -21,9 +21,56 @@ const ROLE_HELP = {
 const WORK_HELP = { auto: 'De ploeg beslist zelf: werken als we er belang bij hebben.', let: 'Niet werken: de vlucht mag gaan.', control: 'Tempo rijden zodat de vlucht niet gevaarlijk veel tijd pakt. Kost de knechten wat stamina.', chase: 'Voluit jagen om de vlucht terug te halen. Kost de knechten veel stamina.' };
 // aanvalsmoment en reactielijst
 const ATK_ROLES = ['kopman', 'vrij', 'shadow', 'vlucht'];
-function atkOptions(sub, role) {
+// v5: aanvallen op een punt van het parcours. Oude competities (tot v4) houden de vaste momenten.
+const V5 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 5; };
+const CATW = c => c === 'HC' ? 'buiten categorie' : 'cat. ' + c;
+// wat er na het aanvalspunt nog komt, in gewone woorden
+function restTxt(stage, at) {
+  const km = stage.km || 180, R = Math.round(km - at);
+  const cl = (stage.climbKm || []).map((k, i) => ({ k, cat: stage.climbs[i] })).filter(c => c.k > at + 0.5).sort((a, b) => a.k - b.k);
+  if (!cl.length) return `Nog ${R} km, zonder klim: vlak tot de meet.`;
+  const end = Math.round(km - cl[cl.length - 1].k);
+  return `Nog ${R} km met ${cl.length === 1 ? 'één klim' : cl.length + ' klimmen'} (${cl.map(c => CATW(c.cat)).join(', ')})` + (end <= 1 ? ', aankomst bergop.' : `, daarna afdaling en ${end} km tot de meet.`);
+}
+function atkLabel(pt, stage) {
+  const km = stage.km || 180, rest = Math.round(km - pt.at), fin = attackPoints(stage).some(x => x.kind === 'fin');
+  switch (pt.kind) {
+    case 'geen': return [fin ? 'Niet aanvallen, volgen' : 'Wachten en sprinten', fin ? 'reageren op de rest' : 'uit de groep'];
+    case 'climb': return [`Klim ${CATW(pt.cat)}`, `km ${pt.top} · nog ${rest} km`];
+    case 'fin': return ['Op de slotklim', `aankomst bergop · ${CATW(pt.cat)}`];
+    case 'descent': return [`Afdaling na ${CATW(pt.cat)}`, `nog ${rest} km`];
+    case 'flat': return ['Van ver', `op ${rest} km van de meet`];
+    case 'laatste': return ['Laatste kilometers', 'punch of lange sprint'];
+  }
+  return [pt.id, ''];
+}
+function atkHelpV5(pt, stage) {
+  const base = { geen: 'Valt zelf niet aan. Reageert alleen op renners uit zijn reactielijst en spaart zo kracht.', climb: 'Aanvallen op deze klim. Lukt het, dan moet hij alles wat nog komt alleen of met een klein groepje rijden.', fin: 'Man tegen man naar de meet: de beste klimmer met de meeste kracht over wint meestal.', descent: 'Wegrijden in de afdaling: de anderen zijn net over de top en moeten zich herpakken. Daarna telt vooral tempo op het vlakke.', flat: 'Een aanval van ver: de anderen moeten beslissen of ze erachter gaan. Wie ver in het klassement staat, krijgt vaak ruimte.', laatste: 'Een late uitval of lange sprint: weinig risico, weinig winst. Goed voor punchers.' }[pt.kind] || '';
+  return pt.kind === 'geen' || pt.kind === 'laatste' ? base : base + ' ' + restTxt(stage, pt.at);
+}
+// assistent: kans en verwachte winst per aanvalspunt voor een renner
+function atkOdds(r, stage) {
+  if (!V5() || !r || FAM[stage.type] === 'F' || FAM[stage.type] === 'TT') return null;
+  try { const o = {}; attackOptions(r, stage, G.state, stage.type).forEach(x => o[x.id] = x); return o; } catch (e) { return null; }
+}
+const chanceWord = p => p < 0.12 ? 'kleine kans' : p < 0.3 ? 'redelijke kans' : p < 0.5 ? 'goede kans' : 'grote kans';
+function bestAtk(odds) { let b = 'geen', ev = 0.001; Object.values(odds || {}).forEach(x => { if (x.ev > ev) { ev = x.ev; b = x.id; } }); return b; }
+function atkWhy(x, r) {
+  if (!x) return '';
+  const c = x.c, w = [];
+  w.push(c.rel >= 1.02 ? 'is op wat nog komt sterker dan de rest' : c.rel >= 0.97 ? 'is op wat nog komt even sterk als de besten' : 'er zitten sterkere renners in de groep voor wat nog komt');
+  if (c.chase >= 2) w.push(`${c.chase} ploegen hebben er belang bij om te jagen`); else if (c.chase === 0) w.push('weinig ploegen zullen jagen');
+  if (r.stamina < 50) w.push('hij is moe');
+  return `Assistent: ${chanceWord(x.p)} (${Math.round(x.p * 100)}%), ${w.join(', ')}.`;
+}
+function atkOptions(sub, role, stage) {
   const fam = FAM[sub];
   if (fam === 'TT') return [];
+  if (fam !== 'F' && V5()) {
+    stage = stage || upcomingStage(G).stage;
+    const o = attackPoints(stage).map(pt => [pt.id, ...atkLabel(pt, stage)]);
+    return role === 'vrij' ? o.concat([['vrij', 'Vrij', 'hij kiest zelf']]) : o;
+  }
   if (fam === 'F') return [['geen', 'Sprinten uit het wiel'], ['slot', 'Lange sprint aangaan'], ['laatste', 'Aanvallen vlak voor de sprint']].concat(role === 'vrij' ? [['vrij', 'Vrij: hij kiest zelf']] : []);
   const k = fam === 'M' ? 'klim' : fam === 'C' ? 'kasseistrook' : 'helling';
   const o = [['geen', 'Niet aanvallen, volgen'], ['eerste', `Op de eerste ${k} (schiften)`], ['voorlaatste', `Op de voorlaatste ${k}`], ['slot', fam === 'M' ? 'Op de slotklim' : fam === 'C' ? 'In de finale' : 'Op de laatste helling'], ['laatste', 'In de laatste kilometers']];
@@ -84,7 +131,7 @@ function aiSuggestionRaw() {
   Object.entries(roles).forEach(([id, x]) => {
     if (!ATK_ROLES.includes(x.role) || fam === 'TT') return;
     const rk = rank.indexOf(+id) + 1;
-    x.atk = fam === 'F' ? 'geen' : rk && rk <= 3 ? 'slot' : rk && rk <= 12 ? 'voorlaatste' : x.role === 'vlucht' ? 'slot' : 'geen';
+    x.atk = fam !== 'F' && fam !== 'TT' && V5() ? bestAtk(atkOdds(G.byId[+id], up.stage)) : fam === 'F' ? 'geen' : rk && rk <= 3 ? 'slot' : rk && rk <= 12 ? 'voorlaatste' : x.role === 'vlucht' ? 'slot' : 'geen';
     if (x.role === 'kopman' && rk && rk <= 2 && (fam === 'M' || up.stage.type === 'HU' || (fam === 'H' && hillyOf(up.stage) > 0.6))) race = 'hard_laat';
   });
   return normalize({ roles, gels: [], work: PLAN ? PLAN.work : 'auto', ...dayKeep(), race });
