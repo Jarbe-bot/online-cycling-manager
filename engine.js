@@ -42,7 +42,7 @@ const DEFAULT_CONFIG = {
   carryOver: false,   // niet-gekozen renners blijven beschikbaar in de volgende ronde
   bandOrder: 'dynamic', // 'dynamic' = wie de zwakste ploeg heeft (volgens ploegwaarde), kiest eerst; ook: 'positions', 'snake', 'random', 'rotate' // volgorde per ronde: 'dynamic' (zwakste ploeg tot nu toe kiest eerst), 'snake' (omkeren), 'random', 'rotate'
   draftMode: 'shuffle', // v6: iedereen kiest tegelijk uit een eigen set, daarna schuiven de sets door (vroeger 'band')
-  shuffleSet: { top: 3, mid: 3, low: 2, jitter: 0.25, topPool: 1.5, midPool: 1.5, assign: 'balance' }, // per set: toppers, middenmoters, knechten; toeval op de waarde; uit hoeveel keer zoveel renners de lagen geloot worden
+  shuffleSet: { top: 3, mid: 3, low: 2, jitter: 0.25, topPool: 1.5, noRepeat: true, midPool: 1.5, assign: 'balance' }, // per set: toppers, middenmoters, knechten; toeval op de waarde; uit hoeveel keer zoveel renners de lagen geloot worden
   // 'band' = één schijf per ronde (slang); 'stagger' = 8 schijfpakketten tegelijk rond, elk vanaf een andere plaats; 'pack' = doorschuifpakketten
   bandWindow: 40,    // schijf k kiest willekeurig 'teams' renners uit de rangen (k-1)*bandWindow+1 .. k*bandWindow
   stageMult: { F: 1, H: 1, M: 1, C: 1, TT: 1 }, // optionele extra weging per familie (standaard uit)
@@ -1097,6 +1097,7 @@ function newGame(rawRiders, opts = {}) {
     for (const layer of [mid, low]) layer.slice().sort((x, y) => vOf(y) - vOf(x)).forEach(r => { const open = sets.filter(x => x.length < (layer === mid ? S.top + S.mid : S.top + S.mid + S.low)); open.sort((x, y) => sum(x) - sum(y)); open[0].push(r); });
     shuffle(sets, rng);
     Object.assign(g.draft, { mode: 'shuffle', per: S.top + S.mid + S.low, sets, seat: shuffle(Array.from({ length: n }, (_, i) => i), rng), round: 0, chosen: {}, pick: 0 });
+    g.draft.seen = {}; g.draft.seat.forEach((t, s) => g.draft.seen[t] = [s]); // welke sets elke ploeg al voor zich had
   }
   return g;
 }
@@ -1132,7 +1133,19 @@ function shuffleRound(g) {
     const teams = Array.from({ length: d.n }, (_, t) => t).sort((a, b) => sv(d.rosters[a]) - sv(d.rosters[b]) || g.rng() - 0.5);
     const best = x => Math.max(0, ...x.map(vOf)) + 0.1 * sv(x); // je kiest er één: de beste renner telt het meest
     const sets = d.sets.map((x, i) => i).sort((a, b) => best(d.sets[b]) - best(d.sets[a]));
-    d.assign = {}; teams.forEach((t, i) => d.assign[t] = sets[i]);
+    if (!g.cfg.shuffleSet.noRepeat) { d.assign = {}; teams.forEach((t, i) => d.assign[t] = sets[i]); }
+    else {
+      // v7: nooit een set die je al eens voor je had. Zwakste ploeg eerst, elk kiest de sterkste set die hij nog niet zag;
+      // lukt dat niet meer, dan schuift een sterkere ploeg door naar zijn volgende keuze (er bestaat altijd een oplossing)
+      const seen = d.seen, fixed = {}, taken = new Set();
+      // kunnen de ploegen die nog niets kregen elk een eigen, nieuwe set krijgen? (matching)
+      const feasible = rest => { const owner = {}; const aug = (t, vis) => { for (const q of sets) { if (taken.has(q) || seen[t].includes(q) || vis.has(q)) continue; vis.add(q); if (owner[q] == null || aug(owner[q], vis)) { owner[q] = t; return true; } } return false; }; return rest.every(t => aug(t, new Set())); };
+      teams.forEach((t, i) => {
+        const rest = teams.slice(i + 1);
+        for (const q of sets) { if (taken.has(q) || seen[t].includes(q)) continue; taken.add(q); if (feasible(rest)) { fixed[t] = q; break; } taken.delete(q); }
+      });
+      d.assign = {}; teams.forEach(t => { d.assign[t] = fixed[t]; seen[t].push(fixed[t]); });
+    }
   }
 }
 function bandOrder(d) { return d.orders ? d.orders[d.round] : d.round % 2 === 0 ? d.order : d.order.slice().reverse(); }
