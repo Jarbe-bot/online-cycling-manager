@@ -22,6 +22,7 @@ const WORK_HELP = { auto: 'De ploeg beslist zelf: werken als we er belang bij he
 // aanvalsmoment en reactielijst
 const ATK_ROLES = ['kopman', 'vrij', 'shadow', 'vlucht'];
 // v5: aanvallen op een punt van het parcours. Oude competities (tot v4) houden de vaste momenten.
+const V9 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 9; };
 const V5 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 5; };
 const CATW = c => c === 'HC' ? 'buiten categorie' : 'cat. ' + c;
 // wat er na het aanvalspunt nog komt, in gewone woorden

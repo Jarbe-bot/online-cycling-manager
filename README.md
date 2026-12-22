@@ -87,6 +87,7 @@ Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`eng
 - **v6** (nieuwe competities): draft met sets. Elke ploeg krijgt een set van 8 renners (3 toppers, 3 middenmoters, 2 knechten), iedereen kiest tegelijk één renner, daarna krijgt de zwakste ploeg de sterkste overgebleven set. De sets worden samengesteld op spelwaarde: de gemiddelde managerpunten per renner, gemeten met `node data/waarde.js` (schrijft `riders-v6.json`). Die waarde staat niet op de kaarten. Picks van één ronde krijgen volgnummer ronde×100 + ploeg, zodat de databank niet hoeft te veranderen.
 - **v7** (nieuwe competities): zoals v6, maar een ploeg krijgt nooit een set die ze al eens voor zich had. In v6 gebeurde dat in ongeveer een kwart van de rondes.
 - **v8** (nieuwe competities): een sprinter zonder of met een kleine trein zoekt in een massasprint het wiel van de sterkste trein (lukt in ongeveer de helft van de gevallen, vooral bij renners met kracht en heuvels) en krijgt dan 80% van die steun. De vlucht mag groter worden op zware ritten (vlak 5, kasseien 7, heuvels 9–10, bergen 12–14).
+- **v9** (nieuwe competities): vluchten zoals in echte grote rondes: op vlakke ritten zo'n 4 man die het zelden halen (3%), in de bergen groepen van 20 die het in bijna de helft van de ritten halen. Wie de vlucht mist, valt terug op wat je kiest: eerste knecht, knecht achteraan, vrijbuiter of kopman.
 
 ## De rennerslijst bijwerken
 

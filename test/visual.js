@@ -52,7 +52,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.waitForSelector('#livePodium .podium', { timeout: 150000 }); await shot('v12-live-finish');
   // kopgroep testen: dezelfde rit, maar met drie renners die samen 50" voor de rest aankomen
   await page.evaluate(() => { const L = JSON.parse(JSON.stringify(LASTLOG)); L.vluchtWon = false; L.vlucht = []; L.full.forEach((x, i) => x.gap = i < 3 ? i * 3 : i < 6 ? 40 + i : i < 120 ? 120 + i * 0.1 : 1500 + i * 0.1); L.no = 99; stopLive(); $('app').querySelector('.live') ? $('app').querySelector('.live').outerHTML = liveHtml(L) : 0; runLive(L, () => {}); window.__L = L; });
-  await page.waitForFunction(() => document.querySelector('.grp.sel') && !document.querySelector('.grp.sel.hide') && !document.querySelector('.grp.back.hide') && parseFloat(document.querySelector('.grp.sel').style.left) > 1, { timeout: 60000 }); await wait(900); await page.screenshot({ path: `${out}/v12c-kopgroep.png` });
+  await page.waitForFunction(() => document.querySelector('.grp.sel') && !document.querySelector('.grp.sel.hide') && parseFloat(document.querySelector('.grp.sel').style.left) > 1, { timeout: 60000 }); await wait(900); await page.screenshot({ path: `${out}/v12c-kopgroep.png` });
   await page.waitForFunction(() => document.querySelector('.liveprof.zoomed'), { timeout: 60000 }); await wait(6000); await page.screenshot({ path: `${out}/v12d-kopgroep-finale.png` });
   await page.evaluate(() => stopLive()); await page.evaluate(() => openComp(ONLINE.compId, true)); await wait(800);
   if (await page.$('#liveSkip')) await page.click('#liveSkip');
@@ -69,6 +69,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       const rows = [...document.querySelectorAll('.rr[data-rr]')]; const r = rows.find(x => /Kopman|Vrijbuiter|Sprint voor/.test(x.querySelector('.rr-head').textContent)) || rows[0]; if (!r.querySelector('.rr-edit')) r.querySelector('.rr-head').click(); return +r.dataset.rr; }, ty);
     if (ok) { await wait(500); await page.evaluate(id => { const b = document.querySelector(`[data-setrole="${id}:kopman"]`); if (b && !b.classList.contains('on')) b.click(); }, ok); await wait(400); const info = await page.evaluate(id => { const el = document.querySelector('.atkseg'); if (el) { el.scrollIntoView({ block: 'center' }); return 'ok'; } const r = document.querySelector(`[data-rr="${id}"]`); return (r ? r.textContent : 'geen rij').slice(0, 300); }, ok); console.log(nm, info); await shot(nm); }
   }
+  { const id = await page.evaluate(() => { const r = document.querySelector('.rr[data-rr] .rr-edit'); return r ? +r.closest('.rr').dataset.rr : null; });
+    if (id) { await page.evaluate(id => { const b = document.querySelector(`[data-setrole="${id}:vlucht"]`); if (b) b.click(); }, id); await wait(500); await page.evaluate(() => { const e = document.querySelector('[data-miss]'); if (e) e.scrollIntoView({ block: 'center' }); }); await shot('v22-vlucht-terugval'); } }
   await page.evaluate(() => { if (window.__up) upcomingStage = window.__up; PLAN = null; renderStagePlan(); });
   if (await page.$('[data-ropen]')) { await page.click('[data-ropen]'); await shot('v06-reactielijst'); await page.click('#sheetDone'); }
   // gsm

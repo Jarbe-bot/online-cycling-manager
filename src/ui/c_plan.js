@@ -52,7 +52,7 @@ function predictionHtml(up) {
   if (fam !== 'TT') {
     const L = [];
     // gemeten in gesimuleerde rondes: hoe vaak de vlucht het haalt per soort rit
-    const vb = { F: 0.2, C: 0.27, HU: 0.44, MU: 0.25, M: 0.38, H: 0.65 }[s.type] ?? 0.3;
+    const vb = (V9() ? { F: 0.03, C: 0.12, HU: 0.33, MU: 0.33, M: 0.45, H: 0.49 } : { F: 0.2, C: 0.27, HU: 0.44, MU: 0.25, M: 0.38, H: 0.65 })[s.type] ?? 0.3;
     const why = vb < 0.25 ? ' De sprintersploegen rijden meestal achter de vlucht.' : vb >= 0.45 ? ' Weinig ploegen hebben er belang bij om ze terug te halen.' : ' Het hangt af van wie er mee zit en wie wil werken.';
     L.push(['Vlucht', `Kans dat de vlucht het haalt: <b>${vb < 0.25 ? 'klein' : vb < 0.45 ? 'middelmatig' : 'groot'}</b>.${why}`]);
     if (fam === 'M' || s.type === 'HU' || (fam === 'H' && hillyOf(s) > 0.6)) {
@@ -114,6 +114,12 @@ function riderEditor(r, x, ctx) {
     h += `<div><div class="sub-h">Werkt voor</div>${seg([['', 'Niemand'], ...kops.filter(k => k !== r).map(k => [k.id, esc(shortName(k.name)) + (k.realTeam && k.realTeam === r.realTeam ? ' 🤝' : '')])], x.protect || '', 'prot', r.id)}${pk && pk.realTeam === r.realTeam ? `<div class="chem-note mt6">🤝 Ploegchemie: helpt ${esc(pk.name)} ${Math.round(G.cfg.chem * 100)}% beter</div>` : ''}</div>`;
   } else if (x.role === 'grup' && fam !== 'TT') {
     h += `<div><div class="sub-h">Helpt in de groupetto</div>${seg([['', 'Niemand'], ...grups.filter(k => k !== r).map(k => [k.id, esc(shortName(k.name))])], x.protect || '', 'prot', r.id)}</div>`;
+  }
+  // v9: wat doet een vluchter die er niet bij zit?
+  if (x.role === 'vlucht' && fam !== 'TT' && V9()) {
+    const fb = x.fallback || (x.goal ? 'k1' : 'k'), lead = kops.find(k => k !== r);
+    const help = { k1: `Hij wordt de eerste knecht${lead ? ' van ' + esc(shortName(lead.name)) : ' van je kopman'}: handig als hij sterk is.`, k: `Hij sluit achteraan aan bij de knechten${lead ? ' van ' + esc(shortName(lead.name)) : ''}.`, vrij: 'Hij rijdt voor eigen kans, zonder iemand te helpen.', kopman: 'Hij wordt (weer) kopman. Kies dit als je je kopman in de vlucht stuurt.' }[fb];
+    h += `<div><div class="sub-h">Als hij de vlucht mist</div>${seg([['k1', 'Eerste knecht'], ['k', 'Knecht achteraan'], ['vrij', 'Vrijbuiter'], ['kopman', 'Kopman']], fb, 'miss', r.id)}<div class="help">${help} De mislukte poging kost wel wat kracht.</div></div>`;
   }
   const atkO = ATK_ROLES.includes(x.role) ? atkOptions(sub, x.role) : [];
   if (atkO.length) {
@@ -280,6 +286,7 @@ function bindPlan() {
   qa('[data-down]').forEach(b => b.onclick = () => move(+b.dataset.down, 1));
   qa('[data-gel]').forEach(el => el.onclick = e => { e.stopPropagation(); const id = +el.dataset.gel; plan.gels = plan.gels.includes(id) ? plan.gels.filter(x => x !== id) : plan.gels.concat(id); changed(); });
   qa('[data-atk]').forEach(el => el.onclick = () => { R[+el.dataset.atk].atk = val(el); changed(); });
+  qa('[data-miss]').forEach(el => el.onclick = () => { R[+el.dataset.miss].fallback = val(el); redraw(); });
   qa('[data-ropen]').forEach(el => el.onclick = () => { OPEN_REACT = +el.dataset.ropen; renderSheet(); });
   qa('[data-race]').forEach(el => el.onclick = () => { plan.race = val(el); changed(); });
   qa('[data-rest]').forEach(el => el.onclick = () => { plan.rest = val(el); changed(); });
