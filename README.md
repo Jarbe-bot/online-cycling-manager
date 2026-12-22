@@ -59,6 +59,16 @@ npm run dev       # http://localhost:3000, inloggen met een testnaam
 
 Zonder Supabase-gegevens gebruikt de server een tijdelijke geheugen-database.
 
+## Pushmeldingen en de klok
+
+Spelers krijgen een melding als ze aan de beurt zijn in de draft, als een rit gereden is (met hun eigen resultaat), een uur voor de deadline als ze nog niet ingediend hebben, en als iedereen op hen wacht.
+
+1. Voer in Supabase > SQL Editor de nieuwe onderdelen van `supabase/schema.sql` uit (alles is `if not exists`, dus het hele bestand opnieuw uitvoeren mag).
+2. Open `supabase/klok.sql`, vul je site-adres en je `CRON_SECRET` in, en voer het uit. Vanaf dan roept Supabase elke 5 minuten de server aan: ritten vertrekken op tijd en meldingen gaan meteen weg.
+3. In de app: tik op het belletje bovenaan (of op "Meldingen aanzetten"). Op Android en de computer werkt dat meteen. Op iPhone moet je de site eerst via Deel > Zet op beginscherm installeren en van daaruit openen.
+
+De sleutels om meldingen te ondertekenen maakt de server zelf aan en bewaart hij in de tabel `app_kv`; je hoeft niets in te stellen. Wil je ze toch zelf kiezen, zet dan `VAPID_PUBLIC_KEY` en `VAPID_PRIVATE_KEY` in Vercel.
+
 ## Het uitzicht aanpassen
 
 Alle opmaak staat in `src/style.css` (bij het bouwen gekopieerd naar `style.css`). Bovenaan staan de kleuren als variabelen: `--acc` is het geel van de leiderstrui, `--bg` de achtergrond, `--s1` tot `--s3` de vlakken, `--line` de haarlijnen. Het lettertype is Archivo; het staat zelf in `fonts/`, zodat er niets van Google geladen wordt.
@@ -68,11 +78,19 @@ Alle opmaak staat in `src/style.css` (bij het bouwen gekopieerd naar `style.css`
 Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`engines/v1.js`, `engines/v2.js` …). Omdat de server het spel telkens opnieuw afspeelt uit de picks en plannen, zou een nieuwe motor anders de hele lopende ronde herschrijven. Een nieuwe motorversie geldt dus alleen voor nieuwe competities.
 
 - **v1**: de eerste online versie.
-- **v2** (nieuwe competities): wordt een vlucht voor het klassement achtervolgd en haalt ze het toch, dan krijgt de best geplaatste vluchter zelden veel meer dan zijn achterstand op geel. AI-renners met minder dan 24 stamina sparen zich in de groupetto, zodat er in week drie geen hele ploegen meer opgeven.
+- **v2**: wordt een vlucht voor het klassement achtervolgd en haalt ze het toch, dan krijgt de best geplaatste vluchter zelden veel meer dan zijn achterstand op geel. AI-renners met minder dan 24 stamina sparen zich in de groupetto, zodat er in week drie geen hele ploegen meer opgeven.
+
+- **v3** (nieuwe competities): renners en cijfers van CyclingOracle (`riders-v3.json`, schaal 20-100). Herstel na elke rit volgens de rang in uithouding.
+
+- **v4** (nieuwe competities): zoals v3, maar de steun van knechten rekent met de gewone cijfers. In v3 gaven klassementsmannen te vaak op omdat hun knechten te zwak meetelden.
+
+## De rennerslijst bijwerken
+
+Exporteer CyclingOracle naar `data/bron.xlsx` (Blad1: naam, ploeg, land, leeftijd; Blad2: alle stats) en voer `cd data && STRETCH=3 python3 bouw_renners.py` uit. Dat maakt `riders-v3.json` met de 340 sterkste renners van de ploegen in Blad1. Let op: een nieuwe lijst verandert de koers, dus maak er een nieuwe motorversie van (bv. `riders-v4.json` en `engines/v4.js`), anders herschrijf je lopende rondes.
 
 ## Bouwen
 
-`python3 build.py` maakt `index.html` uit `src/ui/*.js` (het spel) en `src/shell.js` (inloggen, competities, synchroniseren), kopieert `src/style.css` en haalt de nieuwste `engine.js` en `riders.json` uit `../sim` als die map er is. Tests: `node test/local.js` (server), en met `PORT=3123 node test/dev-server.js` in een tweede venster `node test/browser.js`, `node test/visual.js` en `node test/mobile.js`.
+`python3 build.py` maakt `index.html` uit `src/ui/*.js` (het spel) en `src/shell.js` (inloggen, competities, synchroniseren), kopieert `src/style.css` en haalt de nieuwste `engine.js` en `riders.json` uit `../sim` als die map er is. Tests: `node test/local.js` (server), `node test/push.js` (meldingen), en met `PORT=3123 node test/dev-server.js` in een tweede venster `node test/browser.js`, `node test/visual.js` en `node test/mobile.js`.
 
 ## Bestanden
 

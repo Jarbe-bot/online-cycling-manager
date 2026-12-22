@@ -122,7 +122,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // ---------- renners voorbereiden ----------
 function prepareRiders(raw) {
-  const riders = raw.filter(r => r.team !== 'Legends').map(r => ({ id: r.id, name: r.name, realTeam: r.team, types: r.types, raw: r.s.slice() }));
+  const riders = raw.filter(r => r.team !== 'Legends').map(r => ({ id: r.id, name: r.name, realTeam: r.team, types: r.types, raw: r.s.slice(), d: r.d || null, nat: r.nat || null, age: r.age || null }));
   // normaliseer elke stat op het 95e percentiel -> ~1.0 voor toppers
   const norm = [];
   for (let i = 0; i < 6; i++) {
@@ -133,7 +133,14 @@ function prepareRiders(raw) {
   const pct = riders.map(() => []);
   for (let i = 0; i < 6; i++) {
     const order = riders.map((r, k) => [r.raw[i], k]).sort((a, b) => a[0] - b[0]);
-    order.forEach(([, k], rank) => { pct[k][i] = rank / (riders.length - 1); });
+    // gelijke waarden krijgen dezelfde (gemiddelde) rang, zodat de volgorde in de lijst niets uitmaakt
+    for (let a = 0; a < order.length;) { let b = a; while (b + 1 < order.length && order[b + 1][0] === order[a][0]) b++; for (let j = a; j <= b; j++) pct[order[j][1]][i] = ((a + b) / 2) / (riders.length - 1); a = b + 1; }
+  }
+  // v3: genormaliseerde cijfers zonder rek (voor knechten)
+  if (riders.length && riders[0].d) {
+    const un = (c, r) => c === 'TT' ? 25 + 0.75 * r.d[c] : r.d[c], n95 = {};
+    CATS.forEach(c => { const v = riders.map(r => un(c, r)).sort((a, b) => a - b); n95[c] = v[Math.floor(v.length * 0.95)]; });
+    riders.forEach(r => { r.ust = {}; CATS.forEach(c => r.ust[c] = un(c, r) / n95[c]); });
   }
   riders.forEach((r, k) => {
     r.st = {}; CATS.forEach((c, i) => { const x = r.raw[i] / norm[i]; const cap = DEFAULT_CONFIG.softCap; r.st[c] = cap && x > cap.from ? cap.from + (x - cap.from) * cap.factor : x; });
@@ -142,8 +149,9 @@ function prepareRiders(raw) {
     // spelwaarde: beste specialiteit + bonus voor een tweede en derde sterke stat (allrounders)
     const ps = pct[k].slice().sort((a, b) => b - a);
     r.spec = ps[0] + 0.35 * ps[1] + 0.15 * ps[2] + 0.15 * r.st[r.cat];
-    r.pct = {}; CATS.forEach((c, i) => { r.pct[c] = Math.round(pct[k][i] * 99); }); // 0-99: beter dan x% van het peloton
-    r.rec = clamp(r.st.GC, 0, 1);  // recuperatie afgeleid van GC-stat
+    r.pct = {}; CATS.forEach((c, i) => { r.pct[c] = r.d ? r.d[c] : Math.round(pct[k][i] * 99); }); // CyclingOracle-score (20-100), of vroeger: beter dan x% van het peloton
+    delete r.d;
+    r.rec = clamp(0.25 + 0.75 * pct[k][0], 0, 1); // v3: recuperatie volgens de rang in uithouding (de beste 1, de mediaan ongeveer 0,6)
   });
   return riders;
 }
@@ -246,7 +254,8 @@ const courseSummary = course => { const c = {}; course.forEach(s => { if (s.type
 
 // hoeveel een knecht waard is voor zijn kopman op dit terrein: een klein deel werk op het vlakke kan iedereen,
 // de rest hangt af van zijn stats voor dit terrein (een sprinter die bergop meekan, helpt nog wat)
-function knechtValue(h, sub) { return 0.15 + 0.85 * clamp((basePerf(h, sub) - 0.4) / 0.55, 0, 1); }
+// v3: de waarde van een knecht rekent met de niet-uitvergrote cijfers (de rek boven 70 is er voor de toppers, niet om knechten zwakker te maken)
+function knechtValue(h, sub) { return 0.15 + 0.85 * clamp((basePerf(h.ust ? { st: h.ust } : h, sub) - 0.4) / 0.55, 0, 1); }
 // prestatie per etappetype (zonder stamina/ruis)
 // hoe heuvelachtig een heuvelrit is (0 = een paar heuveltjes, 1 = veel stevige hellingen), uit de beklimmingen van het parcours
 let TERRAIN = 0.5;
@@ -906,7 +915,7 @@ function newGame(rawRiders, opts = {}) {
   for (const k of ['A', 'B', 'C', 'D']) { tiers[k] = shuffle(sorted.slice(i, i + tc[k] * n), rng); tiers[k].forEach(r => r.tier = k); i += tc[k] * n; }
   const packs = [];
   for (let q = 0; q < n; q++) { const pack = []; for (const k of ['A', 'B', 'C', 'D']) for (let j = 0; j < tc[k]; j++) pack.push(tiers[k][q * tc[k] + j]); packs.push(pack); }
-  const g = { cfg, rng, riders, course, strategies, cw: courseWeights(course), human: opts.humans ? (opts.humans[0] ?? -1) : opts.human ? 0 : -1, humans: new Set(opts.humans || (opts.human ? [0] : [])), names: opts.names || {}, colors: opts.colors || {}, phase: 'draft',
+  const g = { scale: rawRiders.length && rawRiders[0].d ? 'co' : 'pct', cfg, rng, riders, course, strategies, cw: courseWeights(course), human: opts.humans ? (opts.humans[0] ?? -1) : opts.human ? 0 : -1, humans: new Set(opts.humans || (opts.human ? [0] : [])), names: opts.names || {}, colors: opts.colors || {}, phase: 'draft',
     draft: { mode: cfg.draftMode || 'pack', n, per, pick: 0, packs, rosters: Array.from({ length: n }, () => []), log: [] } };
   if (g.draft.mode === 'band' || g.draft.mode === 'stagger') {
     // willekeurige pool per spel: schijf k = n renners uit een venster van rangen, dus de ene keer doet Pogačar mee, de andere keer niet
