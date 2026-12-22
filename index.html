@@ -116,6 +116,21 @@ function render() {
 function me() { return G.teams[G.human]; }
 const nmOf = id => esc(G.byId[id].name);
 const shortName = n => { const p = String(n).split(' '); return p.length > 1 ? p[0][0] + '. ' + p.slice(1).join(' ') : n; };
+// eigen dialoogvenster in plaats van de grijze browsermelding; geeft true (bevestigd) of false terug
+function askDialog({ title, body = '', ok = 'OK', cancel = 'Annuleren', danger = false, eyebrow = '' }) {
+  return new Promise(resolve => {
+    const host = document.createElement('div');
+    host.innerHTML = `<div class="sheet-bg dlg-bg"><div class="sheet dlg" role="dialog" aria-modal="true"><div class="sheet-b">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ''}<h2 class="m0 mt4">${title}</h2>${body ? `<div class="dlg-body">${body}</div>` : ''}</div><div class="sheet-f">${cancel ? `<button class="sec" data-a="0"><span class="btn-label">${cancel}</span></button>` : ''}<button class="${danger ? 'danger' : ''}" data-a="1"><span class="btn-label">${ok}${danger ? '' : ' <span class="arrow">→</span>'}</span></button></div></div></div>`;
+    document.body.appendChild(host);
+    const done = v => { document.removeEventListener('keydown', key); host.querySelector('.dlg-bg').classList.add('closing'); setTimeout(() => host.remove(), 180); resolve(v); };
+    const key = e => { if (e.key === 'Escape') done(false); if (e.key === 'Enter') done(true); };
+    document.addEventListener('keydown', key);
+    host.querySelectorAll('[data-a]').forEach(b => b.onclick = () => done(b.dataset.a === '1'));
+    host.querySelector('.dlg-bg').onclick = e => { if (e.target.classList.contains('dlg-bg')) done(false); };
+    setTimeout(() => host.querySelector('[data-a="1"]').focus(), 50);
+  });
+}
+const notify = (msg, title = 'Dat lukte niet') => askDialog({ title, body: esc(msg), ok: 'OK', cancel: '' });
 
 // ---------- draft ----------
 function renderDraft() {
@@ -123,13 +138,15 @@ function renderDraft() {
   const myTurn = ONLINE.state.game.turn === G.human;
   const sorted = pack.slice().sort((a, b) => SORT === 'spec' ? b.spec - a.spec : b.pct[SORT] - a.pct[SORT]);
   let h = draftTurnHtml();
-  let info = `Ronde ${d.round + 1}: renners van gelijke sterkte. Jij kiest als <b>${bandOrder(d).indexOf(G.human) + 1}e van ${d.n}</b>${d.round ? ' (wie tot nu toe de zwakste ploeg heeft, kiest eerst)' : ' (volgorde geloot)'}.`;
+  const ord = bandOrder(d), myPos = ord.indexOf(G.human) + 1;
+  let info = `Ronde ${d.round + 1}: renners van gelijke sterkte. Jij kiest als <b>${myPos}e van ${d.n}</b>.`;
   if (d.round) {
-    const v = d.order.map(t => [t, teamStrength(d.rosters[t], G.cw)]).sort((a, b) => b[1] - a[1]), rk = v.findIndex(x => x[0] === G.human) + 1;
-    info += ` Jouw ploeg staat <b>${rk}e van ${d.n}</b> in ploegsterkte. Verwachtingsfactor als de draft nu stopte: <b>${fx(factorPreview(d, G.human))}</b>.${rk <= 3 ? ' Wie bovenaan staat, kiest als laatste: dat is de prijs van een sterke ploeg.' : ''}`;
+    const rk = d.n - [...ord].indexOf(G.human); // de volgorde is de sterkte bij de start van de ronde: zwakste eerst
+    info += ` Bij de start van deze ronde was jouw ploeg de <b>${rk}e sterkste van ${d.n}</b>. Verwachtingsfactor als de draft nu stopte: <b>${fx(factorPreview(d, G.human))}</b>.`;
   }
   const taken = d.log.filter(x => x.round === d.round);
-  h += `<div class="card"><h2>${myTurn ? 'Kies je renner' : 'Beschikbare renners'} <span class="mut">pick ${d.pick + 1} van ${d.per}</span></h2><div class="mut mb8">${info}</div>${taken.length ? `<div class="mut mb8">Al gekozen deze ronde: ${taken.map(x => esc(RIDER_NAME(x.id))).join(', ')}</div>` : ''}
+  h += draftOrderHtml();
+  h += `<div class="card"><h2>${myTurn ? 'Kies je renner' : 'Beschikbare renners'} <span class="mut">pick ${d.pick + 1} van ${d.per}</span></h2><div class="mut mb8">${info}</div>
     <div class="row between mb12"><span class="mut">Scores 0–99: beter dan zoveel procent van het peloton. 🤝 = ploegmaat van iemand in je ploeg (helpt ${Math.round(G.cfg.chem * 100)}% beter als knecht).</span><label class="mut row">Sorteer <select id="sort"><option value="spec">algemene waarde</option>${STATS.map(s => `<option value="${s[0]}"${SORT === s[0] ? ' selected' : ''}>${s[1]}</option>`).join('')}</select></label></div><div class="packs">`;
   sorted.forEach(r => {
     const mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam);
@@ -143,9 +160,11 @@ function renderDraft() {
   document.querySelectorAll('[data-pick]').forEach(el => {
     if (!myTurn) return;
     el.onclick = async () => {
-      if (!confirm('Kies ' + RIDER_NAME(+el.dataset.pick) + '?')) return;
+      const r = pack.find(x => x.id === +el.dataset.pick), mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam);
+      const ok = await askDialog({ eyebrow: `Pick ${d.pick + 1} van ${d.per}`, title: esc(r.name), body: `<div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}${statBlock(r)}`, ok: 'Kiezen', cancel: 'Nog even kijken' });
+      if (!ok) return;
       el.classList.add('locked');
-      try { await api('pick', { id: ONLINE.compId, riderId: +el.dataset.pick }); openComp(ONLINE.compId); } catch (e) { alert(e.message); openComp(ONLINE.compId); }
+      try { await api('pick', { id: ONLINE.compId, riderId: r.id }); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId); } catch (e) { await notify(e.message); openComp(ONLINE.compId); }
     };
   });
   tickClock();
@@ -158,6 +177,20 @@ function draftTurnHtml() {
   const last = (G.draft.log || []).slice().reverse().find(x => s.players.some(q => q.team === x.team));
   const lastTxt = last ? `Laatste pick van een speler: ${esc(s.players.find(q => q.team === last.team).name)} koos ${esc(RIDER_NAME(last.id))}.` : '';
   return `<div class="racebar"><div class="no"><small>Draft</small><b>${G.draft.round + 1}</b></div><div class="mid"><div class="title"><h1>${who}</h1></div><div class="meta">Ronde ${G.draft.round + 1} van ${G.draft.per}. ${lastTxt} Wie niet op tijd kiest, laat zijn assistent kiezen.</div></div>${s.comp.deadline ? `<div class="act"><div class="clock"><small>Tijd om te kiezen</small><span class="cd">${fmtLeft(new Date(s.comp.deadline) - Date.now())}</span></div></div>` : ''}</div><div class="mb12"></div>`;
+}
+
+// de kiesvolgorde van deze ronde: de zwakste ploeg bij de start van de ronde kiest eerst
+const draftTeamName = i => esc((G.names && G.names[i]) || (AI_TEAMS[i % 20] || {}).name || 'Ploeg ' + (i + 1));
+const draftTeamKit = i => { const c = (G.colors && G.colors[i]) || [], a = AI_TEAMS[i % 20] || {}; return jerseySvg(c[0] || a.color || '#64748b', c[1] || a.color2 || '#fff'); };
+function draftOrderHtml() {
+  const d = G.draft, ord = bandOrder(d), turn = ONLINE.state.game.turn;
+  const done = new Set(d.log.filter(x => x.round === d.round).map(x => x.team));
+  const picked = Object.fromEntries(d.log.filter(x => x.round === d.round).map(x => [x.team, x.id]));
+  // sterkte bij de start van de ronde: zonder de renner die deze ronde al gekozen is
+  const startStr = t => teamStrength(d.rosters[t].filter(r => r.id !== picked[t]), G.cw);
+  const str = ord.map(startStr), hi = Math.max(...str, 0.01);
+  const why = d.round ? `Wie bij de start van deze ronde de zwakste ploeg had, kiest eerst. Ploegsterkte = je beste renners, gewogen naar wat dit parcours vraagt.` : 'In de eerste ronde is de volgorde geloot.';
+  return `<div class="card"><h2>Kiesvolgorde <span class="mut">ronde ${d.round + 1}</span></h2><div class="mut mb10">${why}</div><div class="order">${ord.map((t, i) => `<div class="o${done.has(t) ? ' done' : ''}${t === turn ? ' now' : ''}${t === G.human ? ' me' : ''}" title="${picked[t] ? 'koos ' + esc(RIDER_NAME(picked[t])) : ''}"><span class="n">${i + 1}</span>${draftTeamKit(t)}<span class="nm">${draftTeamName(t)}${picked[t] ? ` <span class="mut">· ${esc(shortName(RIDER_NAME(picked[t])))}</span>` : ''}</span>${d.round ? `<span class="str"><div style="width:${(str[i] / hi * 100).toFixed(0)}%"></div></span>` : '<span></span>'}</div>`).join('')}</div></div>`;
 }
 
 // rollen en hun naam hangen af van het type rit
@@ -822,7 +855,7 @@ function teamTag(ti) { const t = G && G.teams && G.teams[ti]; return t ? kit(t.c
 function colorDistC(a, b) { const f = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const [r1, g1, b1] = f(a), [r2, g2, b2] = f(b), rm = (r1 + r2) / 2; return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2); }
 const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Truikleuren</span><input type="color" id="${pre}c1" value="${c1 || '#ffd400'}" title="truikleur"><input type="color" id="${pre}c2" value="${c2 || '#111111'}" title="tweede kleur"></span>`;
 function toast(msg) { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2400); }
-function showErr(msg) { const e = document.getElementById('errbox'); if (e) { e.textContent = msg; e.classList.remove('hide'); } else alert(msg); }
+function showErr(msg) { const e = document.getElementById('errbox'); if (e) { e.textContent = msg; e.classList.remove('hide'); } else notify(msg); }
 
 async function api(action, input = {}, method = 'POST') {
   const headers = { 'Content-Type': 'application/json' };
@@ -920,7 +953,7 @@ async function renderHome(joinCode) {
     </div>
   </div>`, 'home');
   bindTempo();
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!confirm('Competitie "' + b.dataset.name + '" stopzetten en verwijderen? Alles gaat verloren, ook voor de andere spelers.')) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { alert(err.message); } });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!(await askDialog({ eyebrow: 'Competitie verwijderen', title: esc(b.dataset.name), body: 'Alles gaat verloren, ook voor de andere spelers. Dit kan je niet ongedaan maken.', ok: 'Verwijderen', cancel: 'Behouden', danger: true }))) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { notify(err.message); } });
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
   $('btnCreate').onclick = async () => {
     const tempo = readTempo();
@@ -1086,7 +1119,7 @@ async function submitPlan(ready) {
     OPEN_RIDER = null; OPEN_REACT = null;
     toast(ready ? 'Plan ingediend' : 'Plan bewaard');
     openComp(ONLINE.compId, true);
-  } catch (e) { alert(e.message); openComp(ONLINE.compId, true); }
+  } catch (e) { notify(e.message); openComp(ONLINE.compId, true); }
 }
 // terug naar "bezig": kan zolang de rit niet vertrokken is
 async function unsubmit() {
@@ -1115,15 +1148,15 @@ function renderLobby(s) {
   if (s.comp.owner) h += `<div class="row mb12"><button class="sec" id="btnReroll"><span class="btn-label">Nieuw parcours loten</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
   h += courseHtml(s.course, false);
   paint(h, 'lobby' + s.comp.id);
-  if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+  if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   const checkCol = () => { const c = $('mc1').value, near = s.players.filter(p => !p.me && p.color && colorDistC(p.color, c) < 120); $('colWarn').textContent = near.length ? 'Lijkt sterk op de kleur van ' + near.map(p => p.name).join(', ') + '.' : ''; $('myKit').innerHTML = kit(c, $('mc2').value, true); };
   $('mc1').oninput = checkCol; $('mc2').oninput = checkCol; checkCol();
-  $('btnTeam').onclick = async () => { try { await api('team', { id: s.comp.id, teamName: $('myName').value, color: $('mc1').value, color2: $('mc2').value }); toast('Ploeg bewaard'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+  $('btnTeam').onclick = async () => { try { await api('team', { id: s.comp.id, teamName: $('myName').value, color: $('mc1').value, color2: $('mc2').value }); toast('Ploeg bewaard'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   $('btnCopy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link); toast('Link gekopieerd'); };
-  if ($('btnStart')) $('btnStart').onclick = async () => { if (!confirm('De draft starten? Daarna kan niemand nog meedoen.')) return; try { await api('start', { id: s.comp.id }); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+  if ($('btnStart')) $('btnStart').onclick = async () => { if (!(await askDialog({ eyebrow: 'Klaar om te beginnen?', title: 'De draft starten', body: 'Daarna kan niemand nog meedoen. De overige ploegen worden AI-ploegen.', ok: 'Start de draft', cancel: 'Nog wachten' }))) return; try { await api('start', { id: s.comp.id }); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   if ($('btnSet')) {
     bindTempo();
-    $('btnSet').onclick = async () => { const tempo = readTempo(); try { await api('settings', { id: s.comp.id, settings: { tempo, pickMinutes: +$('pm').value } }); toast('Bewaard'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+    $('btnSet').onclick = async () => { const tempo = readTempo(); try { await api('settings', { id: s.comp.id, settings: { tempo, pickMinutes: +$('pm').value } }); toast('Bewaard'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   }
 }
 

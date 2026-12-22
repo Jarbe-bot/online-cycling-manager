@@ -31,7 +31,7 @@ const shots = process.argv[2] || '/tmp';
   await page.goto(BASE + '/?t=1#/c/' + id);
   await page.waitForSelector('#btnStart', { timeout: 90000 });
   await page.screenshot({ path: shots + '/o1-lobby.png' });
-  await page.click('#btnStart');
+  await page.click('#btnStart'); await page.waitForSelector('.dlg [data-a="1"]'); await page.click('.dlg [data-a="1"]');
   // draft
   let picks = 0;
   for (let k = 0; k < 400; k++) {
@@ -39,7 +39,7 @@ const shots = process.argv[2] || '/tmp';
     const st = await page.evaluate(() => ONLINE.state && { status: ONLINE.state.comp.status, mine: ONLINE.state.game && ONLINE.state.game.turn === ONLINE.state.myTeam });
     if (!st) continue;
     if (st.status !== 'draft') break;
-    if (st.mine) { if (picks === 2) await page.screenshot({ path: shots + '/o2-draft.png' }); await page.click('[data-pick]'); picks++; await new Promise(r => setTimeout(r, 600)); }
+    if (st.mine) { if (picks === 2) await page.screenshot({ path: shots + '/o2-draft.png' }); await page.click('[data-pick]'); await page.waitForSelector('.dlg [data-a="1"]'); if (picks === 2 && typeof shot === 'function') await shot('v03b-kiezen'); await page.click('.dlg [data-a="1"]'); picks++; await new Promise(r => setTimeout(r, 600)); }
     else await page.evaluate(() => openComp(ONLINE.compId, true));
   }
   console.log('draft klaar, eigen picks:', picks);

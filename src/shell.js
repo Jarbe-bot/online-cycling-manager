@@ -26,7 +26,7 @@ function teamTag(ti) { const t = G && G.teams && G.teams[ti]; return t ? kit(t.c
 function colorDistC(a, b) { const f = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const [r1, g1, b1] = f(a), [r2, g2, b2] = f(b), rm = (r1 + r2) / 2; return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2); }
 const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Truikleuren</span><input type="color" id="${pre}c1" value="${c1 || '#ffd400'}" title="truikleur"><input type="color" id="${pre}c2" value="${c2 || '#111111'}" title="tweede kleur"></span>`;
 function toast(msg) { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2400); }
-function showErr(msg) { const e = document.getElementById('errbox'); if (e) { e.textContent = msg; e.classList.remove('hide'); } else alert(msg); }
+function showErr(msg) { const e = document.getElementById('errbox'); if (e) { e.textContent = msg; e.classList.remove('hide'); } else notify(msg); }
 
 async function api(action, input = {}, method = 'POST') {
   const headers = { 'Content-Type': 'application/json' };
@@ -124,7 +124,7 @@ async function renderHome(joinCode) {
     </div>
   </div>`, 'home');
   bindTempo();
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!confirm('Competitie "' + b.dataset.name + '" stopzetten en verwijderen? Alles gaat verloren, ook voor de andere spelers.')) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { alert(err.message); } });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!(await askDialog({ eyebrow: 'Competitie verwijderen', title: esc(b.dataset.name), body: 'Alles gaat verloren, ook voor de andere spelers. Dit kan je niet ongedaan maken.', ok: 'Verwijderen', cancel: 'Behouden', danger: true }))) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { notify(err.message); } });
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
   $('btnCreate').onclick = async () => {
     const tempo = readTempo();
@@ -290,7 +290,7 @@ async function submitPlan(ready) {
     OPEN_RIDER = null; OPEN_REACT = null;
     toast(ready ? 'Plan ingediend' : 'Plan bewaard');
     openComp(ONLINE.compId, true);
-  } catch (e) { alert(e.message); openComp(ONLINE.compId, true); }
+  } catch (e) { notify(e.message); openComp(ONLINE.compId, true); }
 }
 // terug naar "bezig": kan zolang de rit niet vertrokken is
 async function unsubmit() {
@@ -319,14 +319,14 @@ function renderLobby(s) {
   if (s.comp.owner) h += `<div class="row mb12"><button class="sec" id="btnReroll"><span class="btn-label">Nieuw parcours loten</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
   h += courseHtml(s.course, false);
   paint(h, 'lobby' + s.comp.id);
-  if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+  if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   const checkCol = () => { const c = $('mc1').value, near = s.players.filter(p => !p.me && p.color && colorDistC(p.color, c) < 120); $('colWarn').textContent = near.length ? 'Lijkt sterk op de kleur van ' + near.map(p => p.name).join(', ') + '.' : ''; $('myKit').innerHTML = kit(c, $('mc2').value, true); };
   $('mc1').oninput = checkCol; $('mc2').oninput = checkCol; checkCol();
-  $('btnTeam').onclick = async () => { try { await api('team', { id: s.comp.id, teamName: $('myName').value, color: $('mc1').value, color2: $('mc2').value }); toast('Ploeg bewaard'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+  $('btnTeam').onclick = async () => { try { await api('team', { id: s.comp.id, teamName: $('myName').value, color: $('mc1').value, color2: $('mc2').value }); toast('Ploeg bewaard'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   $('btnCopy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link); toast('Link gekopieerd'); };
-  if ($('btnStart')) $('btnStart').onclick = async () => { if (!confirm('De draft starten? Daarna kan niemand nog meedoen.')) return; try { await api('start', { id: s.comp.id }); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+  if ($('btnStart')) $('btnStart').onclick = async () => { if (!(await askDialog({ eyebrow: 'Klaar om te beginnen?', title: 'De draft starten', body: 'Daarna kan niemand nog meedoen. De overige ploegen worden AI-ploegen.', ok: 'Start de draft', cancel: 'Nog wachten' }))) return; try { await api('start', { id: s.comp.id }); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   if ($('btnSet')) {
     bindTempo();
-    $('btnSet').onclick = async () => { const tempo = readTempo(); try { await api('settings', { id: s.comp.id, settings: { tempo, pickMinutes: +$('pm').value } }); toast('Bewaard'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
+    $('btnSet').onclick = async () => { const tempo = readTempo(); try { await api('settings', { id: s.comp.id, settings: { tempo, pickMinutes: +$('pm').value } }); toast('Bewaard'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   }
 }

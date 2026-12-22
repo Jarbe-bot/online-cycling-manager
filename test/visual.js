@@ -23,13 +23,13 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.goto(BASE + '/'); await page.evaluate(() => localStorage.setItem('wm-test-user', 'jarne'));
   await page.goto(BASE + '/?t=1#/'); await page.waitForSelector('.list-comp'); await shot('v01-home');
   await page.goto(BASE + '/?t=2#/c/' + id); await page.waitForSelector('#btnStart'); await shot('v02-lobby');
-  await page.click('#btnStart');
+  await page.click('#btnStart'); await page.waitForSelector('.dlg [data-a="1"]'); await page.click('.dlg [data-a="1"]');
   let picks = 0;
   for (let k = 0; k < 400; k++) {
     await wait(250);
     const st = await page.evaluate(() => ONLINE.state && { status: ONLINE.state.comp.status, mine: ONLINE.state.game && ONLINE.state.game.turn === ONLINE.state.myTeam });
     if (!st) continue; if (st.status !== 'draft') break;
-    if (st.mine) { if (picks === 2) await shot('v03-draft'); await page.click('[data-pick]'); picks++; await wait(500); } else await page.evaluate(() => openComp(ONLINE.compId, true));
+    if (st.mine) { if (picks === 2) await shot('v03-draft'); await page.click('[data-pick]'); await page.waitForSelector('.dlg [data-a="1"]'); if (picks === 2 && typeof shot === 'function') await shot('v03b-kiezen'); await page.click('.dlg [data-a="1"]'); picks++; await wait(500); } else await page.evaluate(() => openComp(ONLINE.compId, true));
   }
   await page.waitForSelector('.racebar'); await page.evaluate(() => { TAB = 'plan'; renderStagePlan(); });
   await shot('v04-plan');

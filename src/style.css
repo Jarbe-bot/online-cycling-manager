@@ -533,3 +533,25 @@ details summary:hover { color:var(--txt); }
 .daypick label:hover span { transform:translateY(-2px); }
 .daypick input:checked + span { background:var(--txt); color:var(--bg); box-shadow:none; }
 .empty { padding:22px; text-align:center; color:var(--mut); border:1px dashed var(--line2); border-radius:var(--r); }
+/* eigen dialoogvenster */
+.dlg { width:min(460px,100%); }
+.dlg .sheet-b { padding:22px 22px 8px; }
+.dlg h2 { font-size:24px; }
+.dlg-body { margin-top:12px; color:var(--txt2); }
+.dlg .sheet-f { border-top:0; padding:16px 22px 20px; }
+.dlg-bg.closing { animation:fade .18s reverse both; }
+button.danger { background:var(--red); color:#fff; }
+button.danger:hover:not(:disabled) { box-shadow:0 8px 20px -10px rgba(227,50,43,.7); }
+.dlg .stats { margin-top:14px; }
+/* kiesvolgorde in de draft */
+.order { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:4px 16px; }
+.order .o { display:grid; grid-template-columns:22px 18px 1fr 54px; align-items:center; gap:6px; padding:5px 6px; font-size:12.5px; border-radius:var(--r); transition:background .2s, transform .3s var(--spring); }
+.order .o:hover { background:var(--s2); transform:translateX(3px); }
+.order .o .n { font-weight:800; font-stretch:72%; font-size:15px; color:var(--mut); text-align:right; }
+.order .o .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.order .o.done { opacity:.45; }
+.order .o.now { background:var(--acc-soft); box-shadow:inset 2px 0 0 var(--acc); }
+.order .o.me .nm { font-weight:750; color:var(--acc); }
+.order .o .str { height:4px; background:var(--s3); border-radius:2px; overflow:hidden; }
+.order .o .str div { height:100%; background:var(--txt2); }
+.order .o.me .str div { background:var(--acc); }
