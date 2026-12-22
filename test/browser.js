@@ -15,7 +15,7 @@ const shots = process.argv[2] || '/tmp';
   await call('pieter', 'join', { code, teamName: 'Pieter Pro Team' });
   // bots: Bart en Pieter kiezen en dienen in zodra ze aan de beurt zijn
   let stop = false;
-  const bot = async u => { while (!stop) { try { const s = await call(u, 'state', { id }, 'GET'); if (s.comp.status === 'draft' && s.game.turn === s.myTeam) await call(u, 'pick', { id, riderId: s.game.draft.band[0].id }); if (s.comp.status === 'tour' && !s.myReady) await call(u, 'plan', { id, stageNo: s.comp.stage_no + 1, plan: simplePlan(s.game.teams[s.myTeam]), ready: true }); if (s.comp.status === 'done') return; } catch (e) { } await new Promise(r => setTimeout(r, 400)); } };
+  const bot = async u => { while (!stop) { try { const s = await call(u, 'state', { id }, 'GET'); if (s.comp.status === 'draft' && s.game.waiting.includes(s.myTeam)) await call(u, 'pick', { id, riderId: s.game.draft.set[0].id }); if (s.comp.status === 'tour' && !s.myReady) await call(u, 'plan', { id, stageNo: s.comp.stage_no + 1, plan: simplePlan(s.game.teams[s.myTeam]), ready: true }); if (s.comp.status === 'done') return; } catch (e) { } await new Promise(r => setTimeout(r, 400)); } };
   const bots = [bot('bart'), bot('pieter')];
 
   const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
@@ -36,7 +36,7 @@ const shots = process.argv[2] || '/tmp';
   let picks = 0;
   for (let k = 0; k < 400; k++) {
     await new Promise(r => setTimeout(r, 300));
-    const st = await page.evaluate(() => ONLINE.state && { status: ONLINE.state.comp.status, mine: ONLINE.state.game && ONLINE.state.game.turn === ONLINE.state.myTeam });
+    const st = await page.evaluate(() => ONLINE.state && { status: ONLINE.state.comp.status, mine: ONLINE.state.game && (ONLINE.state.game.waiting || []).includes(ONLINE.state.myTeam) });
     if (!st) continue;
     if (st.status !== 'draft') break;
     if (st.mine) { if (picks === 2) await page.screenshot({ path: shots + '/o2-draft.png' }); await page.click('[data-pick]'); await page.waitForSelector('.dlg [data-a="1"]'); if (picks === 2 && typeof shot === 'function') await shot('v03b-kiezen'); await page.click('.dlg [data-a="1"]'); picks++; await new Promise(r => setTimeout(r, 600)); }

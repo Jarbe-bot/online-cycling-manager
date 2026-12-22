@@ -84,6 +84,7 @@ Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`eng
 
 - **v4**: zoals v3, maar de steun van knechten rekent met de gewone cijfers. In v3 gaven klassementsmannen te vaak op omdat hun knechten te zwak meetelden.
 - **v5** (nieuwe competities): je kiest waar op het parcours je kopman aanvalt: op een klim, in de afdaling erna, van ver op een vlakke rit, op de slotklim (aankomst bergop) of in de laatste kilometers. De kans hangt af van wat er nog komt na het aanvalspunt, of hij de klimmen ervoor overleeft, welke ploegen belang hebben om te jagen en hoe ver hij in het klassement staat. De assistent geeft per punt een inschatting. Lopende competities op v1–v4 houden de oude vaste momenten.
+- **v6** (nieuwe competities): draft met sets. Elke ploeg krijgt een set van 8 renners (3 toppers, 3 middenmoters, 2 knechten), iedereen kiest tegelijk één renner, daarna krijgt de zwakste ploeg de sterkste overgebleven set. De sets worden samengesteld op spelwaarde: de gemiddelde managerpunten per renner, gemeten met `node data/waarde.js` (schrijft `riders-v6.json`). Die waarde staat niet op de kaarten. Picks van één ronde krijgen volgnummer ronde×100 + ploeg, zodat de databank niet hoeft te veranderen.
 
 ## De rennerslijst bijwerken
 

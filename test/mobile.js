@@ -7,7 +7,7 @@ const plan = t => ({ roles: Object.fromEntries(t.riders.filter(r => !r.out).map(
   const { id, code } = await call('anna', 'create', { name: 'Gsm-test', teamName: 'Anna Velo', settings: { tempo: { mode: 'ready', maxHours: 48 } } });
   await call('tom', 'join', { code, teamName: 'Tom Team' });
   await call('anna', 'start', { id });
-  for (let k = 0; k < 200; k++) { let s = await call('anna', 'state', { id }, 'GET'); if (s.comp.status !== 'draft') break; for (const u of ['anna', 'tom']) { s = await call(u, 'state', { id }, 'GET'); if (s.game.turn === s.myTeam) await call(u, 'pick', { id, riderId: s.game.draft.band[0].id }); } }
+  for (let k = 0; k < 200; k++) { let s = await call('anna', 'state', { id }, 'GET'); if (s.comp.status !== 'draft') break; for (const u of ['anna', 'tom']) { s = await call(u, 'state', { id }, 'GET'); if (s.comp.status === 'draft' && s.game.waiting.includes(s.myTeam)) await call(u, 'pick', { id, riderId: s.game.draft.set[0].id }); } }
   for (let st = 1; st <= 5; st++) for (const u of ['anna', 'tom']) { const s = await call(u, 'state', { id }, 'GET'); await call(u, 'plan', { id, stageNo: st, plan: plan(s.game.teams[s.myTeam]), ready: u === 'anna' || st < 5 }); }
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
   const p = await b.newPage(); await p.setRequestInterception(true); p.on('request', q => q.url().startsWith('http://localhost') ? q.continue() : q.abort());

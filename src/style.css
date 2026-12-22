@@ -610,3 +610,14 @@ button.bell.on { color:var(--acc); box-shadow:inset 0 0 0 1px rgba(255,211,26,.5
 .pm.atkpt i{position:absolute;top:2px;left:4px;white-space:nowrap;font-style:normal;font-size:10px;font-weight:700;background:var(--acc,#ffd31a);color:#0b0c0e;padding:1px 5px;border-radius:3px}
 .pm.atkpt::after{display:none}
 .pm.atkpt i{display:block;height:auto;min-width:0;box-shadow:none;border-radius:3px}
+
+/* v6: draft met sets */
+.rider.chosen{outline:2px solid var(--acc);outline-offset:-2px}
+.rider.chosen .pickcta{opacity:1;color:var(--acc)}
+.picked{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:2px 16px}
+.picked>div{display:grid;grid-template-columns:22px 1fr;column-gap:8px;padding:7px 0;border-bottom:1px solid var(--line)}
+.picked>div .kit{grid-row:span 3;width:20px;height:21px;margin-top:2px}
+.picked .tm{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.picked b{font-size:14px}
+.picked .mut{font-size:11.5px}
+.picked>.me .tm{color:var(--acc)}

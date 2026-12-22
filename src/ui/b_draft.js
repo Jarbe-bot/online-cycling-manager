@@ -1,5 +1,6 @@
 // ---------- draft ----------
 function renderDraft() {
+  if (G.draft.mode === 'shuffle') return renderSetDraft();
   const d = G.draft, pack = humanPack(G), mine = d.rosters[G.human];
   const myTurn = ONLINE.state.game.turn === G.human;
   const sorted = pack.slice().sort((a, b) => SORT === 'spec' ? b.spec - a.spec : b.pct[SORT] - a.pct[SORT]);
@@ -43,6 +44,56 @@ function draftTurnHtml() {
   const last = (G.draft.log || []).slice().reverse().find(x => s.players.some(q => q.team === x.team));
   const lastTxt = last ? `Laatste pick van een speler: ${esc(s.players.find(q => q.team === last.team).name)} koos ${esc(RIDER_NAME(last.id))}.` : '';
   return `<div class="racebar"><div class="no"><small>Draft</small><b>${G.draft.round + 1}</b></div><div class="mid"><div class="title"><h1>${who}</h1></div><div class="meta">Ronde ${G.draft.round + 1} van ${G.draft.per}. ${lastTxt} Wie niet op tijd kiest, laat zijn assistent kiezen.</div></div>${s.comp.deadline ? `<div class="act"><div class="clock"><small>Tijd om te kiezen</small><span class="cd">${fmtLeft(new Date(s.comp.deadline) - Date.now())}</span></div></div>` : ''}</div><div class="mb12"></div>`;
+}
+
+// ---------- v6: draft met sets ----------
+// iedereen kiest tegelijk één renner uit de set die voor hem ligt; daarna gaan de sets naar een andere ploeg
+const SET_SORT = { type: ['Type', (a, b) => CATS.indexOf(a.cat) - CATS.indexOf(b.cat) || a.name.localeCompare(b.name)] };
+let SETSORT = 'type';
+function renderSetDraft() {
+  const d = G.draft, s = ONLINE.state, set = d.set || [], mine = d.rosters[G.human] || [], choice = d.myChoice;
+  const open = (s.game.waiting || []).includes(G.human);
+  const sorter = SETSORT === 'type' ? SET_SORT.type[1] : (a, b) => b.pct[SETSORT] - a.pct[SETSORT];
+  const sorted = set.slice().sort(sorter);
+  let h = setBarHtml();
+  h += `<div class="card"><h2>${open ? 'Kies je renner' : 'Jouw keuze staat'} <span class="mut">ronde ${d.round + 1} van ${d.per}</span></h2>
+    <div class="mut mb8">${d.round === 0 ? 'Dit is jouw set. Je kiest één renner; de rest gaat naar een andere ploeg.' : 'Deze set kreeg je van een andere ploeg: daar is al gekozen.'} Na elke ronde krijgt de zwakste ploeg de sterkste overgebleven set.</div>
+    <div class="row between mb12"><span class="mut">${G.scale === 'co' ? 'Scores 20–100 van CyclingOracle.' : 'Scores 0–99.'} 🤝 = ploegmaat van iemand in je ploeg (helpt ${Math.round(G.cfg.chem * 100)}% beter als knecht).<br>${statLegend()}</span><label class="mut row">Sorteer <select id="sort"><option value="type">type</option>${STATS.map(x => `<option value="${x[0]}"${SETSORT === x[0] ? ' selected' : ''}>${x[1]}</option>`).join('')}</select></label></div><div class="packs">`;
+  sorted.forEach(r => {
+    const mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam), me = choice === r.id;
+    h += `<div class="rider cat-${r.cat}${mates.length ? ' chem' : ''}${open ? '' : ' locked'}${me ? ' chosen' : ''}" data-pick="${r.id}"><span class="pickcta">${me ? '✓ Gekozen' : 'Kies →'}</span><b>${esc(r.name)}</b><div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}${r.age ? ' · ' + r.age + ' jaar' : ''}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}<div class="small mt4">Sterk in: ${strongIn(r)}</div>${statBlock(r)}</div>`;
+  });
+  h += '</div></div>';
+  if (d.round > 0) h += lastRoundHtml();
+  h += `<div class="card"><h2>Jouw ploeg <span class="mut">${mine.length} van ${d.per}</span></h2>` + (mine.length ? '<div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Echte ploeg</th>' + STATS.map(x => `<th class="n">${STAT_SHORT[x[0]]}</th>`).join('') + '</tr>' + mine.map(r => `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td class="mut">${esc(r.realTeam || '')}${mine.some(m => m !== r && m.realTeam && m.realTeam === r.realTeam) ? ' 🤝' : ''}</td>` + STATS.map(x => `<td class="n">${r.pct[x[0]]}</td>`).join('') + '</tr>').join('') + '</table></div>' : '<div class="mut">Nog niemand gekozen.</div>') + '</div>';
+  h += courseHtml(G.course, false);
+  paint(h, 'draft');
+  $('sort').onchange = e => { SETSORT = e.target.value; renderSetDraft(); };
+  document.querySelectorAll('[data-pick]').forEach(el => {
+    if (!open) return;
+    el.onclick = async () => {
+      const r = set.find(x => x.id === +el.dataset.pick), mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam);
+      const ok = await askDialog({ eyebrow: `Ronde ${d.round + 1} van ${d.per}`, title: esc(r.name), body: `<div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}${statBlock(r)}<div class="help mt8">Je keuze ligt vast. De anderen zien ze pas als de ronde voorbij is.</div>`, ok: 'Kiezen', cancel: 'Nog even kijken' });
+      if (!ok) return;
+      el.classList.add('locked');
+      try { await api('pick', { id: ONLINE.compId, riderId: r.id }); toast(r.name + ' rijdt voor jou'); openComp(ONLINE.compId); } catch (e) { await notify(e.message); openComp(ONLINE.compId); }
+    };
+  });
+  tickClock();
+}
+// bovenaan: wie moet er nog kiezen, en hoe lang nog
+function setBarHtml() {
+  const s = ONLINE.state, d = G.draft, w = (s.game.waiting || []).filter(t => t !== G.human), mine = (s.game.waiting || []).includes(G.human);
+  const names = w.map(t => (s.players.find(p => p.team === t) || {}).name).filter(Boolean).map(esc);
+  const who = mine ? '<span class="turn-me">Kies je renner</span>' : names.length ? `<span class="waitdot"></span>Wachten op ${names.length > 1 ? names.slice(0, -1).join(', ') + ' en ' + names[names.length - 1] : names[0]}` : 'De ronde wordt verwerkt';
+  return `<div class="racebar"><div class="no"><small>Draft</small><b>${d.round + 1}</b></div><div class="mid"><div class="title"><h1>${who}</h1></div><div class="meta">Ronde ${d.round + 1} van ${d.per}. Iedereen kiest tegelijk; de ronde loopt af als iedereen gekozen heeft. Wie niet op tijd kiest, laat zijn assistent kiezen.</div></div>${s.comp.deadline ? `<div class="act"><div class="clock"><small>Tijd om te kiezen</small><span class="cd">${fmtLeft(new Date(s.comp.deadline) - Date.now())}</span></div></div>` : ''}</div><div class="mb12"></div>`;
+}
+// wat iedereen vorige ronde koos (spelers eerst)
+function lastRoundHtml() {
+  const d = G.draft, r = d.round - 1, s = ONLINE.state;
+  const human = t => s.players.some(p => p.team === t);
+  const rows = d.log.filter(x => x.round === r).sort((a, b) => (human(b.team) - human(a.team)) || (a.team === G.human ? -1 : b.team === G.human ? 1 : 0) || a.team - b.team);
+  return `<div class="card"><h2>Gekozen in ronde ${r + 1}</h2><div class="picked">${rows.map(x => { const rd = G.riders.find(q => q.id === x.id) || {}; return `<div class="${x.team === G.human ? 'me' : ''}">${draftTeamKit(x.team)}<span class="tm">${draftTeamName(x.team)}</span><b>${esc(RIDER_NAME(x.id))}</b><span class="mut">${rd.cat ? CATN[rd.cat] : ''}</span></div>`; }).join('')}</div></div>`;
 }
 
 // de kiesvolgorde van deze ronde: de zwakste ploeg bij de start van de ronde kiest eerst

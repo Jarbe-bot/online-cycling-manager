@@ -41,7 +41,9 @@ const DEFAULT_CONFIG = {
   orderMemory: 0,   // hoe sterk de plaats van de vorige ronde meetelt in de kiesvolgorde       // renners per schijf (20 worden gekozen, de rest schuift door)
   carryOver: false,   // niet-gekozen renners blijven beschikbaar in de volgende ronde
   bandOrder: 'dynamic', // 'dynamic' = wie de zwakste ploeg heeft (volgens ploegwaarde), kiest eerst; ook: 'positions', 'snake', 'random', 'rotate' // volgorde per ronde: 'dynamic' (zwakste ploeg tot nu toe kiest eerst), 'snake' (omkeren), 'random', 'rotate'
-  draftMode: 'band', // 'band' = één schijf per ronde (slang); 'stagger' = 8 schijfpakketten tegelijk rond, elk vanaf een andere plaats; 'pack' = doorschuifpakketten
+  draftMode: 'shuffle', // v6: iedereen kiest tegelijk uit een eigen set, daarna schuiven de sets door (vroeger 'band')
+  shuffleSet: { top: 3, mid: 3, low: 2, jitter: 0.25, topPool: 1.5, midPool: 1.5, lowPool: 3, assign: 'balance' }, // per set: toppers, middenmoters, knechten; toeval op de waarde; uit hoeveel keer zoveel renners de lagen geloot worden
+  // 'band' = één schijf per ronde (slang); 'stagger' = 8 schijfpakketten tegelijk rond, elk vanaf een andere plaats; 'pack' = doorschuifpakketten
   bandWindow: 40,    // schijf k kiest willekeurig 'teams' renners uit de rangen (k-1)*bandWindow+1 .. k*bandWindow
   stageMult: { F: 1, H: 1, M: 1, C: 1, TT: 1 }, // optionele extra weging per familie (standaard uit)
   courseLimits: { stages: 21, restAfter: [9, 15], F: [5, 8], H: [2, 4], HU: [1, 3], M: [2, 4], MU: [2, 4], C: [0, 2], TT: [1, 3], TTS: [0, 1], TTM: [0, 1] },
@@ -123,7 +125,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 // ---------- renners voorbereiden ----------
 function prepareRiders(raw) {
-  const riders = raw.filter(r => r.team !== 'Legends').map(r => ({ id: r.id, name: r.name, realTeam: r.team, types: r.types, raw: r.s.slice(), d: r.d || null, nat: r.nat || null, age: r.age || null }));
+  const riders = raw.filter(r => r.team !== 'Legends').map(r => ({ id: r.id, name: r.name, realTeam: r.team, types: r.types, raw: r.s.slice(), d: r.d || null, nat: r.nat || null, age: r.age || null, ev: r.ev ?? null }));
   // normaliseer elke stat op het 95e percentiel -> ~1.0 voor toppers
   const norm = [];
   for (let i = 0; i < 6; i++) {
@@ -1078,9 +1080,61 @@ function newGame(rawRiders, opts = {}) {
     if (bo === 'rotate') g.draft.orders = Array.from({ length: per }, (_, k) => { const s = Math.round(k * n / per * 3) % n; const x = o.slice(s).concat(o.slice(0, s)); return k % 2 ? x.reverse() : x; });
     if (g.draft.mode === 'stagger') Object.assign(g.draft, { spacks: bands.map(b => b.slice()), start: bands.map((_, k) => Math.round(k * n / per)), t: 0, k: 0, current: null });
   }
+  if (g.draft.mode === 'shuffle') {
+    // sets van gelijke opbouw: toppers, middenmoters en knechten, ingedeeld op spelwaarde (gemeten punten) met wat toeval op de grenzen
+    const S = cfg.shuffleSet, val = r => (r.ev != null ? r.ev : r.spec * 300) * Math.exp(S.jitter * gauss(rng));
+    const all = riders.map(r => [r, val(r)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+    // een grote ronde, niet altijd de Tour: de toppers worden geloot uit een ruimere groep, wie niet geloot wordt, rijdt niet mee
+    const nt = S.top * n, nm = S.mid * n, nl = S.low * n, tp = Math.round(nt * (S.topPool || 1)), mp = Math.round(nm * S.midPool);
+    const top = shuffle(all.slice(0, tp), rng).slice(0, nt).sort((a, b) => all.indexOf(a) - all.indexOf(b));
+    const mid = shuffle(all.slice(tp, tp + mp), rng).slice(0, nm);
+    const used = new Set(top.concat(mid));
+    const low = shuffle(all.slice(tp, tp + mp + Math.round(nl * S.lowPool)).filter(r => !used.has(r)), rng).slice(0, nl);
+    top.forEach(r => r.tier = 1); mid.forEach(r => r.tier = 2); low.forEach(r => r.tier = 3);
+    // eerlijk verdelen: elke laag van sterk naar zwak in slangvolgorde over de sets, en de sets met de sterkste toppers krijgen de zwakste rest
+    const sets = Array.from({ length: n }, () => []), vOf = r => r.ev != null ? r.ev : r.spec * 300, sum = x => x.reduce((a, r) => a + vOf(r), 0);
+    top.forEach((r, i) => { const k = Math.floor(i / n), q = i % n; sets[k % 2 ? n - 1 - q : q].push(r); });
+    for (const layer of [mid, low]) layer.slice().sort((x, y) => vOf(y) - vOf(x)).forEach(r => { const open = sets.filter(x => x.length < (layer === mid ? S.top + S.mid : S.top + S.mid + S.low)); open.sort((x, y) => sum(x) - sum(y)); open[0].push(r); });
+    shuffle(sets, rng);
+    Object.assign(g.draft, { mode: 'shuffle', per: S.top + S.mid + S.low, sets, seat: shuffle(Array.from({ length: n }, (_, i) => i), rng), round: 0, chosen: {}, pick: 0 });
+  }
   return g;
 }
-// één pickronde: iedereen kiest tegelijk uit zijn huidige pakket, daarna schuiven de pakketten door
+// v6: welke set ligt deze ronde voor een ploeg (de sets schuiven elke ronde één plaats door)
+function setFor(d, team) { if (d.assign) return d.sets[d.assign[team]]; const s = d.seat.indexOf(team); return d.sets[((s - d.round) % d.n + d.n) % d.n]; }
+// spelers die deze ronde nog moeten kiezen
+function draftWaiting(g) {
+  const d = g.draft; if (g.phase !== 'draft') return [];
+  if (d.mode === 'shuffle') return [...g.humans].filter(t => d.chosen[t] == null).sort((a, b) => a - b);
+  const t = draftTurn(g); return t != null && g.humans.has(t) ? [t] : [];
+}
+// de renners waaruit een ploeg nu kan kiezen
+function draftOptions(g, team) { const d = g.draft; return d.mode === 'shuffle' ? setFor(d, team) : d.mode === 'band' ? d.band : humanPack(g); }
+// een keuze van een speler (riderId of 'auto'); round: voor welke ronde de keuze bedoeld was
+function draftSubmit(g, team, riderId, round) {
+  const d = g.draft;
+  if (d.mode !== 'shuffle') return draftAdvance(g, riderId);
+  if (g.phase !== 'draft' || (round != null && round !== d.round) || !g.humans.has(team) || d.chosen[team] != null) return;
+  if (riderId !== 'auto' && !setFor(d, team).some(r => r.id === riderId)) return;
+  d.chosen[team] = riderId;
+  if (draftWaiting(g).length === 0) shuffleRound(g);
+}
+// iedereen heeft gekozen: alle keuzes tegelijk uitvoeren, dan schuiven de sets door
+function shuffleRound(g) {
+  const d = g.draft;
+  const picks = Array.from({ length: d.n }, (_, team) => { const set = setFor(d, team), c = d.chosen[team]; const k = c != null && c !== 'auto' ? set.findIndex(r => r.id === c) : -1; return [team, set, k < 0 ? aiPickFrom(g, team, set) : k]; });
+  picks.forEach(([team, set, k]) => { const r = set.splice(k, 1)[0]; d.rosters[team].push(r); d.log.push({ round: d.round, team, id: r.id }); });
+  d.round++; d.pick = d.round; d.chosen = {};
+  if (d.round >= d.per) { startTour(g); return; }
+  // 'balance': de zwakste ploeg krijgt de sterkste overgebleven set (wat je ziet, blijft een set; de volgorde is onzichtbaar)
+  if (g.cfg.shuffleSet.assign === 'balance') {
+    const vOf = r => r.ev != null ? r.ev : r.spec * 300, sv = x => x.reduce((a, r) => a + vOf(r), 0);
+    const teams = Array.from({ length: d.n }, (_, t) => t).sort((a, b) => sv(d.rosters[a]) - sv(d.rosters[b]) || g.rng() - 0.5);
+    const best = x => Math.max(0, ...x.map(vOf)) + 0.1 * sv(x); // je kiest er één: de beste renner telt het meest
+    const sets = d.sets.map((x, i) => i).sort((a, b) => best(d.sets[b]) - best(d.sets[a]));
+    d.assign = {}; teams.forEach((t, i) => d.assign[t] = sets[i]);
+  }
+}
 function bandOrder(d) { return d.orders ? d.orders[d.round] : d.round % 2 === 0 ? d.order : d.order.slice().reverse(); }
 function aiPickFrom(g, team, pool) {
   const ro = g.draft.rosters[team], base = rosterValue(ro, g.cw, g.strategies[team], g.cfg.chem);
@@ -1133,6 +1187,7 @@ function draftAdvance(g, humanRiderId) {
 }
 function draftRound(g, humanRiderId) {
   const d = g.draft;
+  if (d.mode === 'shuffle') { if (!g.humans.size) shuffleRound(g); return; }
   if (d.mode === 'band' || d.mode === 'stagger') { draftAdvance(g, humanRiderId); if (g.phase === 'draft' && humanRiderId == null && !g.humans.size) draftAdvance(g); return; }
   for (let team = 0; team < d.n; team++) {
     const pack = d.packs[(team + d.pick) % d.n];
@@ -1145,7 +1200,7 @@ function draftRound(g, humanRiderId) {
 }
 // wie is er aan de beurt in de schijf-draft?
 function draftTurn(g) { const d = g.draft; return g.phase === 'draft' && d.mode === 'band' ? bandOrder(d)[d.turn] : null; }
-function humanPack(g) { const d = g.draft; return d.mode === 'stagger' ? (d.current != null ? d.spacks[d.current] : []) : d.mode === 'band' ? d.band : d.packs[(g.human + d.pick) % d.n]; }
+function humanPack(g) { const d = g.draft; return d.mode === 'shuffle' ? setFor(d, g.human) : d.mode === 'stagger' ? (d.current != null ? d.spacks[d.current] : []) : d.mode === 'band' ? d.band : d.packs[(g.human + d.pick) % d.n]; }
 // vaste AI-ploegen: verzonnen namen en vaste kleuren (truikleur, tweede kleur)
 const AI_TEAMS = [
   ['Melaer - Ter Linde', '#22c55e', '#d7262e'], ['PC Tools - Curtres', '#e000e0', '#1f2937'], ['Tuinen Bavo Cycling', '#2f5d1f', '#d9c8a0'], ['Disney Magic', '#6b21a8', '#ffffff'],
@@ -1367,4 +1422,4 @@ function simBatch(rawRiders, n, opts = {}) {
   return { n, agg, goalAgg, seatAgg, prof, outPct: outs / riders, winnerRoles, gcWinStrat };
 }
 
-if (typeof module !== 'undefined') module.exports = { ATK_MODEL, attackPoints, attackOptions, attackChance, legacyAtk, remainingTerrain, AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };
+if (typeof module !== 'undefined') module.exports = { draftWaiting, draftOptions, draftSubmit, setFor, ATK_MODEL, attackPoints, attackOptions, attackChance, legacyAtk, remainingTerrain, AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };

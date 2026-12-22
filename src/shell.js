@@ -119,7 +119,7 @@ async function renderHome(joinCode) {
   paint('<div class="loading"><span></span></div>', 'loading');
   let mine = [];
   try { mine = await api('mine', {}, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-  const tempoForm = tempoFields() + `<label class="field"><span>Tijd per pick in de draft (minuten)</span><input id="pm" type="number" min="1" value="120"></label>`;
+  const tempoForm = tempoFields() + `<label class="field"><span>Tijd per draftronde (minuten)</span><input id="pm" type="number" min="1" value="120"></label>`;
   paint(`<div id="errbox" class="err hide"></div>
   <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
   ${pushPromptHtml()}
@@ -153,7 +153,7 @@ function hydrate(s) {
   return g;
 }
 // wat moet veranderen voor het scherm opnieuw getekend wordt; in de lobby ook de spelers, hun kleuren en het parcours
-const stateKey = s => [s.comp.status, s.comp.stage_no, s.game && s.game.draft && s.game.draft.log ? s.game.draft.log.length : 0,
+const stateKey = s => [s.comp.status, s.comp.stage_no, s.game && s.game.draft && s.game.draft.log ? s.game.draft.log.length : 0, s.game && s.game.waiting ? s.game.waiting.join(',') : '', s.game && s.game.draft ? s.game.draft.myChoice : '',
   s.comp.status === 'lobby' ? JSON.stringify([s.players.map(p => [p.name, p.color, p.color2]), (s.course || []).map(c => c.type + c.km), s.comp.settings, s.comp.name]) : ''].join('|');
 
 async function openComp(id, keepTab) {
@@ -185,6 +185,14 @@ async function openComp(id, keepTab) {
 
 // melding in de draft: wie is er nu aan het kiezen? Bij je eigen beurt verandert ook de titel van het tabblad
 function draftNotice(s) {
+  if (s.game.draft && s.game.draft.mode === 'shuffle') { // sets: iedereen kiest tegelijk
+    const open = (s.game.waiting || []).includes(s.myTeam), key = s.game.draft.round + ':' + open;
+    const changed = ONLINE.lastTurn !== undefined && ONLINE.lastTurn !== key;
+    ONLINE.lastTurn = key;
+    document.title = open ? '▶ Kies je renner · Wielermanager' : 'Wielermanager';
+    if (changed && open) toast(`Ronde ${s.game.draft.round + 1}: kies je renner`);
+    return;
+  }
   const turn = s.game.turn, p = s.players.find(x => x.team === turn);
   const changed = ONLINE.lastTurn !== undefined && ONLINE.lastTurn !== turn;
   ONLINE.lastTurn = turn;
@@ -316,7 +324,7 @@ async function unsubmit() {
 function renderLobby(s) {
   const link = location.origin + location.pathname + '#/join/' + s.comp.code;
   const t = s.comp.settings.tempo || {};
-  let h = `<div class="hero"><div class="eyebrow">Competitie · wacht op start</div><h1>${esc(s.comp.name)}</h1><div class="row mt12"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span class="btn-label">Uitnodigingslink kopiëren</span></button></div><div class="lead">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per pick in de draft</div></div>`;
+  let h = `<div class="hero"><div class="eyebrow">Competitie · wacht op start</div><h1>${esc(s.comp.name)}</h1><div class="row mt12"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span class="btn-label">Uitnodigingslink kopiëren</span></button></div><div class="lead">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per draftronde</div></div>`;
   h += `<div class="grid"><div class="card"><h2>Spelers <span class="mut">${s.players.length} van 20</span></h2><div class="players">${s.players.map(p => `<div class="pl">${kit(p.color, p.color2, true)}<div><b>${esc(p.name)}</b>${p.me ? ' <span class="mut">(jij)</span>' : ''}</div></div>`).join('')}</div><div class="help">De overige ${20 - s.players.length} ploegen worden AI-ploegen. Wie zijn plan niet indient, laat zijn assistent-ploegleider rijden.</div>`;
   h += s.comp.owner ? `<button class="mt16" id="btnStart"><span class="btn-label">Start de draft <span class="arrow">→</span></span></button>` : '<div class="help mt12">Wacht tot de maker de draft start.</div>';
   h += '</div>';

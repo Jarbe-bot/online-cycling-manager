@@ -13,7 +13,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await call('bart', 'join', { code, teamName: 'Bart Cycling', color: '#c8102e', color2: '#ffffff' });
   await call('pieter', 'join', { code, teamName: 'Pieter Pro Team', color: '#0f766e', color2: '#f8fafc' });
   let stop = false; const hold = { pieter: true };
-  const bot = async u => { while (!stop) { try { const s = await call(u, 'state', { id }, 'GET'); if (s.comp.status === 'draft' && s.game.turn === s.myTeam) await call(u, 'pick', { id, riderId: s.game.draft.band[0].id }); if (s.comp.status === 'tour' && !s.myReady && !hold[u]) await call(u, 'plan', { id, stageNo: s.comp.stage_no + 1, plan: simplePlan(s.game.teams[s.myTeam]), ready: true }); if (s.comp.status === 'done') return; } catch (e) { } await wait(300); } };
+  const bot = async u => { while (!stop) { try { const s = await call(u, 'state', { id }, 'GET'); if (s.comp.status === 'draft' && s.game.waiting.includes(s.myTeam)) await call(u, 'pick', { id, riderId: s.game.draft.set[0].id }); if (s.comp.status === 'tour' && !s.myReady && !hold[u]) await call(u, 'plan', { id, stageNo: s.comp.stage_no + 1, plan: simplePlan(s.game.teams[s.myTeam]), ready: true }); if (s.comp.status === 'done') return; } catch (e) { } await wait(300); } };
   bot('bart'); bot('pieter');
   const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
   const page = await browser.newPage(); await page.setRequestInterception(true); page.on('request', q => q.url().startsWith('http://localhost') ? q.continue() : q.abort());
@@ -27,9 +27,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   let picks = 0;
   for (let k = 0; k < 400; k++) {
     await wait(250);
-    const st = await page.evaluate(() => ONLINE.state && { status: ONLINE.state.comp.status, mine: ONLINE.state.game && ONLINE.state.game.turn === ONLINE.state.myTeam });
+    const st = await page.evaluate(() => ONLINE.state && { status: ONLINE.state.comp.status, mine: ONLINE.state.game && (ONLINE.state.game.waiting || []).includes(ONLINE.state.myTeam) });
     if (!st) continue; if (st.status !== 'draft') break;
-    if (st.mine) { if (picks === 2) await shot('v03-draft'); await page.click('[data-pick]'); await page.waitForSelector('.dlg [data-a="1"]'); if (picks === 2 && typeof shot === 'function') await shot('v03b-kiezen'); await page.click('.dlg [data-a="1"]'); picks++; await wait(500); } else await page.evaluate(() => openComp(ONLINE.compId, true));
+    if (st.mine) { if (picks === 2) { await shot('v03-draft'); await page.evaluate(() => { const p = document.querySelector('.picked'); if (p) p.scrollIntoView({ block: 'center' }); }); await shot('v03c-gekozen'); await page.evaluate(() => window.scrollTo(0, 0)); } await page.click('[data-pick]'); await page.waitForSelector('.dlg [data-a="1"]'); if (picks === 2 && typeof shot === 'function') await shot('v03b-kiezen'); await page.click('.dlg [data-a="1"]'); picks++; await wait(500); } else await page.evaluate(() => openComp(ONLINE.compId, true));
   }
   await page.waitForSelector('.racebar'); await page.evaluate(() => { TAB = 'plan'; renderStagePlan(); });
   await shot('v04-plan');

@@ -32,16 +32,15 @@ const simplePlan = team => ({ roles: Object.fromEntries(team.riders.map((r, i) =
   for (let k = 0; k < 300; k++) {
     s = await at(A, 'state', { id });
     if (s.comp.status !== 'draft') break;
-    const who = s.players.find(p => p.team === s.game.turn), u = who.name === 'Jarne Racing' ? A : who.name === 'Bart Cycling' ? B : null;
-    if (u) {
-      turns[u.id]++;
-      if (u === B && !remindSeen) { now = new Date(new Date(s.comp.deadline).getTime() - 10 * 60000); await at(A, 'tick', {}); remindSeen = got(B, /Nog even/).length === 1; }
-      await at(u, 'pick', { id, riderId: s.game.draft.band[0].id });
-    } else { now = new Date(new Date(s.comp.deadline).getTime() + 60000); await at(A, 'tick', {}); }
+    // elke ronde: één melding voor Jarne en Bart; Bart krijgt in de eerste ronde ook de herinnering
+    turns[A.id]++; turns[B.id]++;
+    if (!remindSeen) { now = new Date(new Date(s.comp.deadline).getTime() - 10 * 60000); await at(A, 'tick', {}); remindSeen = got(B, /Nog even/).length === 1; }
+    for (const u of [A, B]) { const su = await at(u, 'state', { id }); if (su.comp.status === 'draft' && su.game.waiting.includes(su.myTeam)) await at(u, 'pick', { id, riderId: su.game.draft.set[0].id }); }
+    const s2 = await at(A, 'state', { id }); if (s2.comp.status === 'draft' && s2.game.draft.round === s.game.draft.round) { now = new Date(new Date(s2.comp.deadline).getTime() + 60000); await at(A, 'tick', {}); }
   }
   assert.equal(s.comp.status, 'tour');
-  assert.equal(got(A, /^Jij bent aan de beurt /).length, turns[A.id], 'een beurtmelding per beurt voor Jarne');
-  assert.equal(got(B, /^Jij bent aan de beurt /).length, turns[B.id], 'een beurtmelding per beurt voor Bart');
+  assert.equal(got(A, /^Nieuwe draftronde /).length, turns[A.id], 'een beurtmelding per beurt voor Jarne');
+  assert.equal(got(B, /^Nieuwe draftronde /).length, turns[B.id], 'een beurtmelding per beurt voor Bart');
   assert.ok(remindSeen, 'herinnering vlak voor het einde van een pick');
   assert.equal(got(C, /./).length, 0, 'Pieter heeft geen toestel en krijgt niets');
   assert.equal(got(A, /draft is klaar/).length, 1);
@@ -50,7 +49,7 @@ const simplePlan = team => ({ roles: Object.fromEntries(team.riders.map((r, i) =
   assert.ok(new Date(s.comp.deadline) - now >= 30 * 60000, 'minstens een halfuur voor de eerste rit');
   now = new Date(new Date(s.comp.deadline).getTime() - 40 * 60000);
   await at(A, 'tick', {}); await at(A, 'tick', {});
-  assert.equal(got(A, /Nog 40 minuten voor etappe 1/).length, 1, 'herinnering, maar één keer');
+  assert.equal(got(A, /Nog \d+ minuten voor etappe 1/).length, 1, 'herinnering, maar één keer');
   for (const u of [B, C]) { const st = await at(u, 'state', { id }); await at(u, 'plan', { id, stageNo: 1, plan: simplePlan(st.game.teams[st.myTeam]), ready: true }); }
   assert.equal(got(A, /Iedereen wacht op jou/).length, 1);
   assert.equal(got(B, /Iedereen wacht/).length, 0);

@@ -19,13 +19,18 @@ const at = (u, a, i) => handle(a, i, u, now);
   while (guard++ < 200) {
     s = await at(A, 'state', { id });
     if (s.comp.status !== 'draft') break;
-    const turn = s.game.turn, who = s.players.find(p => p.team === turn);
-    const u = who.name === 'Jarne Racing' ? A : who.name === 'Bart Cycling' ? B : null;
-    if (u) {
-      const other = u === A ? B : A;
-      await assert.rejects(at(other, 'pick', { id, riderId: s.game.draft.band[0].id }), /beurt/);
-      await at(u, 'pick', { id, riderId: s.game.draft.band[s.game.draft.band.length - 1].id });
-    } else { now = new Date(now.getTime() + 31 * 60000); autos++; }
+    // sets: iedereen kiest tegelijk uit de set die voor hem ligt; Pieter laat de tijd verlopen
+    const round = s.game.draft.round;
+    for (const u of [A, B]) {
+      const su = await at(u, 'state', { id });
+      if (su.comp.status !== 'draft' || su.game.draft.round !== round || !su.game.waiting.includes(su.myTeam)) continue;
+      assert.equal(su.game.draft.set.length, 8 - round, 'de set krimpt elke ronde met één renner');
+      assert.ok(!('sets' in su.game.draft) && !('chosen' in su.game.draft), 'andere sets en keuzes blijven geheim');
+      await at(u, 'pick', { id, riderId: su.game.draft.set[su.game.draft.set.length - 1].id });
+      await assert.rejects(at(u, 'pick', { id, riderId: su.game.draft.set[0].id }), /al/);
+    }
+    s = await at(A, 'state', { id });
+    if (s.comp.status === 'draft' && s.game.draft.round === round) { now = new Date(now.getTime() + 31 * 60000); autos++; }
   }
   assert.equal(s.comp.status, 'tour');
   const mine = s.game.teams[s.myTeam];
