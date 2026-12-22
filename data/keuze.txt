@@ -1,0 +1,38 @@
+# Jouw keuze, los van de cijfers.  + = altijd in het spel   - = nooit in het spel
+# (de rest wordt aangevuld met de sterkste renners, met een kleine voorkeur voor ervaren renners)
++Jonas Rutsch
++Edward Theuns
++Dylan van Baarle
++Toon Aerts
++Piet Allegaert
++Jack Haig
++Steff Cras
++Victor Campenaerts
++Liam Slock
++Fabio Jakobsen
++Matteo Sobrero
++Anders Halland Johannessen
++Casper Pedersen
++Lorenzo Rota
++Felix Engelhardt
++David Gaudu
++Kevin Geniets
++Nils Eekhoff
++Timo Kielich
++Marco Frigo
++Junior Lecerf
++Frank van den Broek
++Sam Watson
++Fransesco Busatto
++Georg Steinhauser
++Albert Withen Philipsen
++Søren Kragh Andersen
++Joe Blackmore
+-Jasha Sütterlin
+-Andrea Raccagni Noviero
+-Gleb Syritsa
+-Diego Pescador
+-Maxime Decomble
+-Michael Leonard
+-Embret Svestad-Bårdseng
+-Žak Eržen
