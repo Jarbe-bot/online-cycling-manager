@@ -24,7 +24,9 @@ const STATUS_TXT = { lobby: 'Wacht op start', draft: 'Draft bezig', tour: 'Ronde
 const kit = (c1, c2, big) => jerseySvg(c1 || '#64748b', c2 || '#ffffff', 'kit' + (big ? ' big' : ''));
 function teamTag(ti) { const t = G && G.teams && G.teams[ti]; return t ? kit(t.color, t.color2) + esc(t.name) : ''; }
 function colorDistC(a, b) { const f = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const [r1, g1, b1] = f(a), [r2, g2, b2] = f(b), rm = (r1 + r2) / 2; return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2); }
-const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Truikleuren</span><input type="color" id="${pre}c1" value="${c1 || '#ffd400'}" title="truikleur"><input type="color" id="${pre}c2" value="${c2 || '#111111'}" title="tweede kleur"></span>`;
+// truikleuren kiezen met een eigen kiezer (geen grijze systeemvenster): verborgen veld + knop met het kleurstaal
+const colorBtn = (id, c, label) => `<span class="cpick"><input type="hidden" id="${id}" value="${c}"><button type="button" class="cswatch" data-cp="${id}" data-label="${label}" style="--c:${c}" aria-label="${label}: ${c}"></button></span>`;
+const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Truikleuren</span>${colorBtn(pre + 'c1', c1 || '#ffd400', 'Truikleur')}${colorBtn(pre + 'c2', c2 || '#111111', 'Tweede kleur')}</span>`;
 function toast(msg) { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2400); }
 function showErr(msg) { const e = document.getElementById('errbox'); if (e) { e.textContent = msg; e.classList.remove('hide'); } else notify(msg); }
 
@@ -41,6 +43,8 @@ async function api(action, input = {}, method = 'POST') {
 
 async function boot() {
   const cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({}));
+  ONLINE.pushKey = cfg.push || null;
+  pushBoot();
   if (cfg.url && cfg.anonKey && window.supabase) {
     ONLINE.sb = window.supabase.createClient(cfg.url, cfg.anonKey);
     const { data } = await ONLINE.sb.auth.getSession();
@@ -58,7 +62,8 @@ async function boot() {
 function headerWho() {
   const w = document.getElementById('who');
   if (!w) return;
-  w.innerHTML = ONLINE.user ? `<span>${esc(ONLINE.user.email || '')}</span><button class="sec xs" id="btnOut">Uitloggen</button>` : '';
+  w.innerHTML = ONLINE.user ? `${pushCan() || pushNeedsInstall() ? `<button class="ghost bell${PUSH.on ? ' on' : ''}" id="btnBell" title="Meldingen" aria-label="Meldingen">${BELL}</button>` : ''}<span>${esc(ONLINE.user.email || '')}</span><button class="sec xs" id="btnOut">Uitloggen</button>` : '';
+  if ($('btnBell')) $('btnBell').onclick = pushDialog;
   const b = document.getElementById('btnOut');
   if (b) b.onclick = async () => { if (ONLINE.sb) await ONLINE.sb.auth.signOut(); else { localStorage.removeItem('wm-test-user'); ONLINE.testUser = null; } ONLINE.user = null; location.hash = '#/'; route(); };
 }
@@ -69,6 +74,7 @@ async function route() {
   stopPoll(); headerWho();
   const h = location.hash.replace(/^#\/?/, '').split('/');
   if (!ONLINE.user) return renderLogin(h[0] === 'join' ? h[1] : null);
+  pushRebind();
   if (h[0] === 'join' && h[1]) return renderHome(h[1].toUpperCase());
   if (h[0] === 'c' && h[1]) return openComp(h[1]);
   renderHome();
@@ -116,6 +122,7 @@ async function renderHome(joinCode) {
   const tempoForm = tempoFields() + `<label class="field"><span>Tijd per pick in de draft (minuten)</span><input id="pm" type="number" min="1" value="120"></label>`;
   paint(`<div id="errbox" class="err hide"></div>
   <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
+  ${pushPromptHtml()}
   <div class="grid">
     <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
     <div>
@@ -124,6 +131,7 @@ async function renderHome(joinCode) {
     </div>
   </div>`, 'home');
   bindTempo();
+  bindPushPrompt();
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!(await askDialog({ eyebrow: 'Competitie verwijderen', title: esc(b.dataset.name), body: 'Alles gaat verloren, ook voor de andere spelers. Dit kan je niet ongedaan maken.', ok: 'Verwijderen', cancel: 'Behouden', danger: true }))) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { notify(err.message); } });
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
   $('btnCreate').onclick = async () => {
@@ -330,3 +338,114 @@ function renderLobby(s) {
     $('btnSet').onclick = async () => { const tempo = readTempo(); try { await api('settings', { id: s.comp.id, settings: { tempo, pickMinutes: +$('pm').value } }); toast('Bewaard'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   }
 }
+
+// ---------- pushmeldingen ----------
+const PUSH = { on: false, sub: null, reg: null };
+const BELL = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3.2c0 .9-.3 1.8-.9 2.5L5 15h14l-1.1-1.3a3.9 3.9 0 0 1-.9-2.5V8a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 18a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushCan = () => !!(ONLINE.pushKey && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
+const pushNeedsInstall = () => isIOS() && !isStandalone(); // op iPhone werken meldingen pas vanaf het beginscherm
+const b64u = s => { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function pushBoot() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    PUSH.reg = await navigator.serviceWorker.register('/sw.js');
+    navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open') { const u = new URL(e.data.url, location.origin); if (u.hash) location.hash = u.hash; } });
+    if (!pushCan()) return;
+    PUSH.sub = await PUSH.reg.pushManager.getSubscription();
+    PUSH.on = !!PUSH.sub && Notification.permission === 'granted';
+    headerWho();
+  } catch (e) { console.warn('service worker', e); }
+}
+// na het inloggen het toestel (opnieuw) aan deze gebruiker koppelen
+async function pushRebind() { if (PUSH.on && PUSH.sub && ONLINE.user && !PUSH.bound) { PUSH.bound = true; try { await api('pushSub', { sub: PUSH.sub.toJSON() }); } catch (e) { PUSH.bound = false; } } }
+async function pushEnable() {
+  if (pushNeedsInstall()) return installDialog();
+  if (!pushCan()) return notify('Deze browser kan geen meldingen tonen. Probeer Chrome, Edge, Firefox of Safari.', 'Geen meldingen mogelijk');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return notify(perm === 'denied' ? 'Je hebt meldingen voor deze site geblokkeerd. Zet ze aan via het slotje naast het adres (of de instellingen van je browser) en probeer opnieuw.' : 'Je gaf nog geen toestemming.', 'Meldingen staan uit');
+  try {
+    const reg = PUSH.reg || await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    PUSH.sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(ONLINE.pushKey) });
+    await api('pushSub', { sub: PUSH.sub.toJSON() });
+    PUSH.on = true; PUSH.bound = true; headerWho();
+    try { localStorage.setItem('wm-push-ask', 'done'); } catch (e) { }
+    toast('Meldingen staan aan');
+    api('pushTest').catch(() => { });
+    const card = $('pushCard'); if (card) card.remove();
+  } catch (e) { notify('Het aanzetten lukte niet: ' + e.message, 'Meldingen staan uit'); }
+}
+async function pushDisable() {
+  try { if (PUSH.sub) { await api('pushUnsub', { endpoint: PUSH.sub.endpoint }); await PUSH.sub.unsubscribe(); } } catch (e) { }
+  PUSH.sub = null; PUSH.on = false; PUSH.bound = false; headerWho(); toast('Meldingen staan uit');
+}
+async function pushDialog() {
+  if (!PUSH.on) return pushEnable();
+  const ok = await askDialog({ eyebrow: 'Meldingen', title: 'Meldingen staan aan', body: 'Je krijgt een melding als jij aan de beurt bent in de draft, als een rit gereden is, een uur voor de deadline als je nog niet ingediend hebt, en als iedereen op jou wacht.', ok: 'Stuur een testmelding', cancel: 'Uitzetten' });
+  if (ok) { try { const r = await api('pushTest'); toast(r.sent ? 'Testmelding verstuurd' : 'Geen toestel gevonden'); } catch (e) { notify(e.message); } }
+  else if (ok === false) pushDisable();
+}
+function installDialog() {
+  return askDialog({ eyebrow: 'Meldingen op iPhone', title: 'Eerst op je beginscherm', body: `<ol class="steps"><li>Tik onderaan in Safari op <b>Deel</b> (het vierkantje met de pijl omhoog).</li><li>Kies <b>Zet op beginscherm</b> en tik op <b>Voeg toe</b>.</li><li>Open Wielermanager vanaf je beginscherm, log in en tik op het belletje.</li></ol><div class="mut">Apple laat meldingen van websites alleen toe vanaf het beginscherm (iOS 16.4 of nieuwer).</div>`, ok: 'Begrepen', cancel: '' });
+}
+function pushPromptHtml() {
+  let asked = null; try { asked = localStorage.getItem('wm-push-ask'); } catch (e) { }
+  if (PUSH.on || asked || !(pushCan() || pushNeedsInstall())) return '';
+  return `<div class="card pushcard" id="pushCard"><div class="bellbig">${BELL}</div><div class="grow"><b>Mis je beurt niet</b><div class="mut">Krijg een melding als jij aan de beurt bent en als een rit gereden is. Zo kan je spelen zonder telkens te kijken.</div></div><div class="row"><button class="ghost sm" id="pushLater">Later</button><button id="pushOn"><span class="btn-label">${pushNeedsInstall() ? 'Hoe?' : 'Meldingen aanzetten'} <span class="arrow">→</span></span></button></div></div>`;
+}
+function bindPushPrompt() {
+  if ($('pushOn')) $('pushOn').onclick = pushEnable;
+  if ($('pushLater')) $('pushLater').onclick = () => { try { localStorage.setItem('wm-push-ask', 'later'); } catch (e) { } $('pushCard').remove(); };
+}
+
+// ---------- kleurkiezer ----------
+const PALETTE = ['#ffd31a', '#ff8a1f', '#e3322b', '#c8102e', '#ff5d8f', '#e000e0', '#6b21a8', '#4f46e5', '#1d4ed8', '#0058a3', '#00a9e0', '#7cc6f2', '#0f766e', '#1fb35a', '#84cc16', '#c0e080', '#2f5d1f', '#3b2416', '#b5651d', '#c9a227', '#9aa1ad', '#1a1a1a', '#f5f5f5', '#ffffff'];
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgb2hex = (r, g, b) => '#' + [r, g, b].map(x => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
+function rgb2hsv([r, g, b]) { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let h = 0; if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx]; }
+function hsv2rgb(h, s, v) { const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5) * 255, f(3) * 255, f(1) * 255]; }
+let CP = null;
+function closePicker() { if (!CP) return; CP.el.remove(); document.removeEventListener('pointerdown', CP.out, true); document.removeEventListener('keydown', CP.key); CP = null; }
+function openPicker(id, btn) {
+  closePicker();
+  const inp = $(id), other = $(id.endsWith('c1') ? id.slice(0, -1) + '2' : id.slice(0, -1) + '1');
+  let [h, sv, v] = rgb2hsv(hex2rgb(inp.value));
+  const el = document.createElement('div'); el.className = 'cpop'; el.setAttribute('role', 'dialog');
+  el.innerHTML = `<div class="cp-h"><b>${btn.dataset.label}</b><span class="cp-prev"></span></div>
+    <div class="cp-pal">${PALETTE.map(c => `<button type="button" style="--c:${c}" data-c="${c}" aria-label="${c}"></button>`).join('')}</div>
+    <div class="cp-sv"><i></i></div><input type="range" class="cp-hue" min="0" max="359" aria-label="Tint">
+    <div class="cp-f"><label><span>#</span><input class="cp-hex" maxlength="7" spellcheck="false"></label><button type="button" class="sm cp-ok"><span class="btn-label">Klaar</span></button></div>`;
+  document.body.appendChild(el);
+  const svBox = el.querySelector('.cp-sv'), knob = svBox.querySelector('i'), hue = el.querySelector('.cp-hue'), hexIn = el.querySelector('.cp-hex'), prev = el.querySelector('.cp-prev');
+  const paint = (from) => {
+    const c = rgb2hex(...hsv2rgb(h, sv, v));
+    svBox.style.setProperty('--h', `hsl(${h},100%,50%)`); knob.style.left = sv * 100 + '%'; knob.style.top = (1 - v) * 100 + '%'; knob.style.background = c;
+    if (from !== 'hue') hue.value = Math.round(h);
+    if (from !== 'hex') hexIn.value = c.slice(1);
+    el.querySelectorAll('[data-c]').forEach(b => b.classList.toggle('on', b.dataset.c === c));
+    const c1 = id.endsWith('c1') ? c : other ? other.value : c, c2 = id.endsWith('c2') ? c : other ? other.value : '#fff';
+    prev.innerHTML = jerseySvg(c1, c2, 'kit big');
+    inp.value = c; btn.style.setProperty('--c', c); btn.setAttribute('aria-label', btn.dataset.label + ': ' + c);
+    inp.dispatchEvent(new Event('input'));
+  };
+  const setHex = c => { [h, sv, v] = rgb2hsv(hex2rgb(c)); };
+  el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { setHex(b.dataset.c); paint(); });
+  hue.oninput = () => { h = +hue.value; paint('hue'); };
+  hexIn.oninput = () => { const x = hexIn.value.replace(/[^0-9a-f]/gi, ''); if (x.length === 6) { setHex('#' + x.toLowerCase()); paint('hex'); } };
+  const drag = e => { const r = svBox.getBoundingClientRect(); sv = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)); paint(); };
+  svBox.onpointerdown = e => { svBox.setPointerCapture(e.pointerId); drag(e); svBox.onpointermove = drag; };
+  svBox.onpointerup = () => { svBox.onpointermove = null; };
+  el.querySelector('.cp-ok').onclick = closePicker;
+  // plaatsen: onder de knop, binnen het scherm; op gsm als blad onderaan
+  const r = btn.getBoundingClientRect(), W = 268;
+  if (window.innerWidth > 640) { el.style.left = Math.min(window.innerWidth - W - 12, Math.max(12, r.left + r.width / 2 - W / 2)) + 'px'; const below = r.bottom + 8, hgt = el.offsetHeight; el.style.top = (below + hgt > window.innerHeight - 8 ? Math.max(8, r.top - hgt - 8) : below) + 'px'; }
+  else el.classList.add('sheetmode');
+  paint();
+  CP = { el, out: e => { if (!el.contains(e.target) && e.target !== btn) closePicker(); }, key: e => { if (e.key === 'Escape') closePicker(); } };
+  setTimeout(() => { document.addEventListener('pointerdown', CP.out, true); document.addEventListener('keydown', CP.key); }, 0);
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-cp]'); if (b) { e.preventDefault(); CP && CP.el && CP.id === b.dataset.cp ? closePicker() : (openPicker(b.dataset.cp, b), CP && (CP.id = b.dataset.cp)); } });
+window.addEventListener('scroll', () => { if (CP && !CP.el.classList.contains('sheetmode')) closePicker(); }, { passive: true });
+window.addEventListener('hashchange', closePicker);
