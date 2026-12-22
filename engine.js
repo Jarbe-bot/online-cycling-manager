@@ -42,7 +42,7 @@ const DEFAULT_CONFIG = {
   carryOver: false,   // niet-gekozen renners blijven beschikbaar in de volgende ronde
   bandOrder: 'dynamic', // 'dynamic' = wie de zwakste ploeg heeft (volgens ploegwaarde), kiest eerst; ook: 'positions', 'snake', 'random', 'rotate' // volgorde per ronde: 'dynamic' (zwakste ploeg tot nu toe kiest eerst), 'snake' (omkeren), 'random', 'rotate'
   draftMode: 'shuffle', // v6: iedereen kiest tegelijk uit een eigen set, daarna schuiven de sets door (vroeger 'band')
-  shuffleSet: { top: 3, mid: 3, low: 2, jitter: 0.25, topPool: 1.5, midPool: 1.5, lowPool: 3, assign: 'balance' }, // per set: toppers, middenmoters, knechten; toeval op de waarde; uit hoeveel keer zoveel renners de lagen geloot worden
+  shuffleSet: { top: 3, mid: 3, low: 2, jitter: 0.25, topPool: 1.5, midPool: 1.5, assign: 'balance' }, // per set: toppers, middenmoters, knechten; toeval op de waarde; uit hoeveel keer zoveel renners de lagen geloot worden
   // 'band' = één schijf per ronde (slang); 'stagger' = 8 schijfpakketten tegelijk rond, elk vanaf een andere plaats; 'pack' = doorschuifpakketten
   bandWindow: 40,    // schijf k kiest willekeurig 'teams' renners uit de rangen (k-1)*bandWindow+1 .. k*bandWindow
   stageMult: { F: 1, H: 1, M: 1, C: 1, TT: 1 }, // optionele extra weging per familie (standaard uit)
@@ -1089,7 +1089,7 @@ function newGame(rawRiders, opts = {}) {
     const top = shuffle(all.slice(0, tp), rng).slice(0, nt).sort((a, b) => all.indexOf(a) - all.indexOf(b));
     const mid = shuffle(all.slice(tp, tp + mp), rng).slice(0, nm);
     const used = new Set(top.concat(mid));
-    const low = shuffle(all.slice(tp, tp + mp + Math.round(nl * S.lowPool)).filter(r => !used.has(r)), rng).slice(0, nl);
+    const low = shuffle(all.slice(tp).filter(r => !used.has(r)), rng).slice(0, nl); // knechten: uit alle overige renners, zodat iedereen in de lijst kans maakt
     top.forEach(r => r.tier = 1); mid.forEach(r => r.tier = 2); low.forEach(r => r.tier = 3);
     // eerlijk verdelen: elke laag van sterk naar zwak in slangvolgorde over de sets, en de sets met de sterkste toppers krijgen de zwakste rest
     const sets = Array.from({ length: n }, () => []), vOf = r => r.ev != null ? r.ev : r.spec * 300, sum = x => x.reduce((a, r) => a + vOf(r), 0);

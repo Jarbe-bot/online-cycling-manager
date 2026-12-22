@@ -19,6 +19,20 @@
 +Kevin Geniets
 +Nils Eekhoff
 +Timo Kielich
++Marco Frigo
++Junior Lecerf
++Frank van den Broek
++Sam Watson
++Francesco Busatto
++Georg Steinhauser
++Albert Withen Philipsen
++Søren Kragh Andersen
++Joe Blackmore
+-Jasha Sütterlin
 -Andrea Raccagni Noviero
 -Gleb Syritsa
 -Diego Pescador
+-Maxime Decomble
+-Michael Leonard
+-Embret Svestad-Bårdseng
+-Žak Eržen
