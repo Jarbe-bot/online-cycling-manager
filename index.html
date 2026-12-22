@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070b18">
+<meta name="theme-color" content="#0b0c0e">
 <title>Wielermanager</title>
+<link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header><a class="logo" href="#/"><b>Wielermanager</b><span class="tag">Grand Tour</span></a><div class="who" id="who"></div></header>
-<main id="app"><div class="card">Laden…</div></main>
+<header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>
+<main id="app"><div class="loading"><span></span></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="/engine.js"></script>
 <script>
@@ -23,70 +24,142 @@ const fx = f => '×' + (f || 1).toFixed(2).replace('.', ',');
 let RES_STAGE = null, RES_FOR = null; // welke rit er in de uitslag getoond wordt (null = de laatste)
 let G = null, PLAN = null, LASTLOG = null, PREV = null, RES_SORT = 'pos', TAB = 'plan';
 function setResSort(k) { RES_SORT = k; const y = window.scrollY; render(); window.scrollTo(0, y); }
-
-function profileSvg(prof, fam, w = 160, hh = 34) {
-  const max = Math.max(...prof, 60), n = prof.length;
-  const pts = prof.map((v, i) => (i * w / (n - 1)).toFixed(1) + ',' + (hh - v / max * (hh - 2)).toFixed(1));
-  const col = { F: '#94a3b8', H: '#a78bfa', M: '#f472b6', C: '#d97706', TT: '#60a5fa' }[fam];
-  return `<svg width="${w === 160 ? w : '100%'}" height="${hh}" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none"><polygon points="0,${hh} ${pts.join(' ')} ${w},${hh}" fill="${col}" opacity=".35"/><polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`;
-}
-const climbsTxt = s => s.climbs && s.climbs.length ? s.climbs.map(c => c === 'HC' ? 'HC' : 'cat ' + c).join(', ') : (s.cobbles ? s.cobbles + ' kasseistroken' : 'geen beklimmingen');
-function courseHtml(course, openAll) {
-  const sum = {}; let km = 0, no = 0;
-  course.forEach(s => { if (s.type !== 'REST') { sum[s.type] = (sum[s.type] || 0) + 1; km += s.km || 0; } });
-  let h = '<div class="card"><h2>Parcours</h2><div class="row mb8">' + Object.entries(sum).map(([k, v]) => `<span class="pill ${FAM[k]}">${v} × ${SUB_NAME[k]}</span>`).join(' ') + `<span class="mut">${km} km</span></div><details${openAll ? ' open' : ''}><summary>Alle ritten</summary><div class="scroll"><table><tr><th>#</th><th>Type</th><th class="n">Km</th><th>Profiel</th><th>Beklimmingen</th><th>Finale</th></tr>`;
-  course.forEach(s => {
-    if (s.type === 'REST') { h += '<tr><td></td><td colspan="5" class="mut">Rustdag</td></tr>'; return; }
-    no++; h += `<tr><td>${no}</td><td><span class="pill ${FAM[s.type]}">${SUB_NAME[s.type]}</span></td><td class="n">${s.km}</td><td>${profileSvg(s.profile, FAM[s.type])}</td><td class="mut">${climbsTxt(s)}</td><td class="mut">${s.finish}</td></tr>`;
-  });
-  return h + '</table></div></details></div>';
-}
-// compacte stats op de rennerskaart bij het plannen; de stats die tellen voor deze rit zijn gemarkeerd
 const STAT_FOR = { F: ['SPR'], H: ['HIL', 'CLS', 'SPR'], HU: ['HIL', 'CLB'], M: ['CLB', 'GC'], MU: ['CLB', 'GC'], C: ['CLS'], TT: ['TT'], TTS: ['TT'], TTL: ['TT'], TTM: ['TT', 'CLB'] };
 const STAT_SHORT = { GC: 'KLA', CLB: 'KLI', HIL: 'HEU', SPR: 'SPR', CLS: 'KAS', TT: 'TIJ' };
-function miniStats(r, sub) {
-  const hot = STAT_FOR[sub] || [];
-  return '<div class="ministats">' + STATS.map(([k, l, c]) => `<span class="${hot.includes(k) ? 'hot' : ''}" title="${l}"><i>${STAT_SHORT[k]}</i><b style="color:${c}">${r.pct[k]}</b></span>`).join('') + '</div>';
-}
-function statBlock(r) {
-  return '<div class="stats">' + STATS.map(([k, l, c]) => `<div>${l} <b class="fr">${r.pct[k]}</b><div class="bar"><div style="width:${r.pct[k]}%;background:${c}"></div></div></div>`).join('') + '</div>';
-}
 const strongIn = r => STATS.map(s => [s[1].toLowerCase(), r.pct[s[0]]]).sort((a, b) => b[1] - a[1]).filter(x => x[1] >= 80).slice(0, 3).map(x => x[0]).join(', ') || 'geen uitgesproken specialiteit';
 let SORT = 'spec';
 const RIDER_NAME = id => (G.riders.find(r => r.id === id) || {}).name || '';
-function stamBar(v) { const c = v >= 70 ? '#22c55e' : v >= 45 ? '#eab308' : v >= 25 ? '#f97316' : '#ef4444'; return `<span class="stam"><div style="width:${v}%;background:${c}"></div></span> ${Math.round(v)}`; }
+function factorPreview(d, ti) {
+  const HC = G.cfg.handicap || { perSd: 0, max: 0 }, str = d.rosters.map(r => teamStrength(r, G.cw)), mean = str.reduce((a, b) => a + b, 0) / str.length, sd = Math.sqrt(str.reduce((a, b) => a + (b - mean) ** 2, 0) / str.length) || 1;
+  return Math.round(Math.min(1 + HC.max, Math.max(1 - HC.max, 1 - HC.perSd * (str[ti] - mean) / sd)) * 100) / 100;
+}
+function classificationsFor() {
+  if (!G.state || !G.stageNo) return null;
+  const alive = G.teams.flatMap(t => t.riders.filter(r => !r.out));
+  return { gc: alive.slice().sort((a, b) => a.gcTime - b.gcTime), green: alive.slice().sort((a, b) => b.green - a.green), kom: alive.slice().sort((a, b) => b.kom - a.kom) };
+}
 
+// ---------- basis: tekenen, profielen, truitjes ----------
+// scherm wisselen met een korte binnenkomst; hertekenen op hetzelfde scherm gebeurt zonder animatie
+let SCREEN = '', LASTTAB = null;
+function paint(html, key) {
+  const a = $('app');
+  a.innerHTML = html;
+  if (key !== SCREEN) { a.classList.remove('enter'); void a.offsetWidth; a.classList.add('enter'); SCREEN = key; }
+  else a.classList.remove('enter');
+}
+const FAMC = { F: '#9aa1ad', H: '#b392ff', M: '#ff5d8f', C: '#d49a4a', TT: '#5aa2ff' };
+let SVGID = 0;
+// klein profiel (parcourslijst, statusbalk)
+function profileSvg(prof, fam, w = 160, hh = 34) {
+  const max = Math.max(...prof, 60), n = prof.length, id = 'pg' + (++SVGID), col = FAMC[fam] || '#9aa1ad';
+  const pts = prof.map((v, i) => (i * w / (n - 1)).toFixed(1) + ',' + (hh - v / max * (hh - 3)).toFixed(1));
+  return `<svg viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none" class="psvg"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".55"/><stop offset="1" stop-color="${col}" stop-opacity=".04"/></linearGradient></defs><polygon points="0,${hh} ${pts.join(' ')} ${w},${hh}" fill="url(#${id})"/><polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+// groot profiel zoals op tv: hoogtelijn, beklimmingen met hun categorie, tussensprint, finish en kilometers
+const CAT_COL = { HC: '#e3322b', '1': '#ff6a1f', '2': '#ff9d1f', '3': '#f2c21b', '4': '#9aa1ad' };
+function profileTv(st, { h = 150, axis = true, marks = true, extra = '' } = {}) {
+  const prof = st.profile || [], km = st.km || 180, fam = FAM[st.type] || 'F', col = FAMC[fam];
+  if (!prof.length) return '';
+  const max = Math.max(...prof, 60), n = prof.length, W = 1000, H = 100, id = 'pt' + (++SVGID);
+  const yAt = k => { const f = Math.min(1, Math.max(0, k / km)) * (n - 1), i = Math.floor(f), t = f - i; const v = prof[i] + ((prof[Math.min(n - 1, i + 1)] || prof[i]) - prof[i]) * t; return v / max; };
+  const pts = prof.map((v, i) => (i * W / (n - 1)).toFixed(1) + ',' + (H - v / max * (H - 26)).toFixed(1));
+  let m = '';
+  if (marks) {
+    (st.climbKm || []).forEach((k, i) => { const c = (st.climbs || [])[i]; if (c == null) return; const top = yAt(k) * 74; m += `<div class="pm climb" style="left:${(k / km * 100).toFixed(2)}%;bottom:${top.toFixed(1)}%"><i style="background:${CAT_COL[c] || '#9aa1ad'}">${c === 'HC' ? 'HC' : c}</i></div>`; });
+    if (st.sprintKm && fam !== 'TT') m += `<div class="pm sprint" style="left:${(st.sprintKm / km * 100).toFixed(2)}%;bottom:${(yAt(st.sprintKm) * 74).toFixed(1)}%"><i>S</i></div>`;
+    m += `<div class="pm finish" style="left:100%;bottom:${(yAt(km) * 74).toFixed(1)}%"><i></i></div>`;
+  }
+  let ax = '';
+  if (axis) { const step = km > 150 ? 50 : km > 60 ? 25 : km > 20 ? 10 : 5; for (let k = 0; k <= km - step * 0.4; k += step) ax += `<span style="left:${(k / km * 100).toFixed(2)}%">${k}</span>`; ax = `<div class="ptv-axis">${ax}<span style="left:100%">${km} km</span></div>`; }
+  return `<div class="ptv" style="--h:${h}px"><div class="ptv-plot"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".5"/><stop offset=".7" stop-color="${col}" stop-opacity=".08"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><polygon points="0,${H} ${pts.join(' ')} ${W},${H}" fill="url(#${id})"/><polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>${m}${extra}</div>${ax}</div>`;
+}
+// truitjes: ploegkleuren en de leiderstruien
+function jerseyPath(c1, c2) {
+  return `<path d="M7 1.5 9.6 2.6c.7.6 2.1.6 2.8 0L15 1.5l5 3.6-2.6 4.1-1.7-1V20H4.3V8.2l-1.7 1L0 5.1z" fill="${c1}"/><path d="M4.3 11.2h11.4v2.6H4.3zM0 5.1l2.6 4.1 1.7-1V7L1.1 4.3zM20 5.1l-2.6 4.1-1.7-1V7l3.2-2.7z" fill="${c2}"/><path d="M7 1.5 9.6 2.6c.7.6 2.1.6 2.8 0L15 1.5" fill="none" stroke="${c2}" stroke-width="1.2"/>`;
+}
+const jerseySvg = (c1, c2, cls = 'kit') => `<svg class="${cls}" viewBox="0 0 20 21.5" aria-hidden="true">${jerseyPath(c1, c2)}</svg>`;
+const JERSEY = {
+  gc: `<svg class="jersey" viewBox="0 0 20 21.5"><path d="M7 1.5 9.6 2.6c.7.6 2.1.6 2.8 0L15 1.5l5 3.6-2.6 4.1-1.7-1V20H4.3V8.2l-1.7 1L0 5.1z" fill="#ffd31a"/></svg>`,
+  green: `<svg class="jersey" viewBox="0 0 20 21.5"><path d="M7 1.5 9.6 2.6c.7.6 2.1.6 2.8 0L15 1.5l5 3.6-2.6 4.1-1.7-1V20H4.3V8.2l-1.7 1L0 5.1z" fill="#1fb35a"/></svg>`,
+  kom: `<svg class="jersey" viewBox="0 0 20 21.5"><path d="M7 1.5 9.6 2.6c.7.6 2.1.6 2.8 0L15 1.5l5 3.6-2.6 4.1-1.7-1V20H4.3V8.2l-1.7 1L0 5.1z" fill="#fff"/><g fill="#e3322b"><circle cx="7" cy="7" r="1.3"/><circle cx="12.5" cy="6" r="1.3"/><circle cx="9.5" cy="11" r="1.3"/><circle cx="14.5" cy="11.5" r="1.3"/><circle cx="6.5" cy="15" r="1.3"/><circle cx="12" cy="16.5" r="1.3"/></g></svg>`
+};
+const STAT_COL = { GC: '#1fb35a', CLB: '#ff5d8f', HIL: '#b392ff', SPR: '#ffd31a', CLS: '#d49a4a', TT: '#5aa2ff' };
+function miniStats(r, sub) {
+  const hot = STAT_FOR[sub] || [];
+  return '<div class="ministats">' + STATS.map(([k, l]) => `<span class="${hot.includes(k) ? 'hot' : ''}" title="${l}"><i>${STAT_SHORT[k]}</i><b style="color:${STAT_COL[k]}">${r.pct[k]}</b></span>`).join('') + '</div>';
+}
+function statBlock(r) {
+  return '<div class="stats">' + STATS.map(([k, l]) => `<div>${l} <b class="fr">${r.pct[k]}</b><div class="bar"><div style="transform:scaleX(${r.pct[k] / 100});background:${STAT_COL[k]}"></div></div></div>`).join('') + '</div>';
+}
+const stamCol = v => v >= 70 ? '#1fb35a' : v >= 45 ? '#f2c21b' : v >= 25 ? '#ff8a1f' : '#e3322b';
+function stamBar(v) { return `<span class="stam" title="Stamina"><span class="track"><div style="width:${Math.max(2, v)}%;background:${stamCol(v)}"></div></span>${Math.round(v)}</span>`; }
+const climbsTxt = s => s.climbs && s.climbs.length ? s.climbs.map(c => c === 'HC' ? 'HC' : 'cat ' + c).join(', ') : (s.cobbles ? s.cobbles + ' kasseistroken' : 'geen beklimmingen');
+const weatherIcon = w => !w ? '' : (w.wind ? '<span title="zijwind">≋ zijwind</span>' : '') + (w.rain ? '<span title="regen">☂ regen</span>' : '') || '';
+// het hele parcours: samenvatting en elke rit met zijn profiel
+function courseHtml(course, openAll) {
+  const sum = {}; let km = 0, no = 0;
+  course.forEach(s => { if (s.type !== 'REST') { sum[s.type] = (sum[s.type] || 0) + 1; km += s.km || 0; } });
+  let h = `<div class="card"><h2>Parcours <span class="mut">${km.toLocaleString('nl-BE')} km · ${course.filter(c => c.type !== 'REST').length} ritten</span></h2><div class="course-sum">` + Object.entries(sum).map(([k, v]) => `<span class="pill ${FAM[k]}">${v} × ${SUB_NAME[k]}</span>`).join('') + `</div><details${openAll ? ' open' : ''}><summary>Alle ritten bekijken</summary><div class="mt8">`;
+  course.forEach(s => {
+    if (s.type === 'REST') { h += '<div class="course-row rest"><span></span><span>Rustdag</span></div>'; return; }
+    no++; h += `<div class="course-row"><span class="no">${no}</span><span><span class="pill ${FAM[s.type]}">${SUB_NAME[s.type]}</span></span><span class="num mut">${s.km} km</span><span class="prof">${profileSvg(s.profile, FAM[s.type], 200, 30)}</span><span class="clm mut">${climbsTxt(s)} · ${s.finish}</span></div>`;
+  });
+  return h + '</div></details></div>';
+}
 function render() {
   if (!G) return;
   if (G.phase === 'draft') return renderDraft();
   if (G.phase === 'tour') return renderStagePlan();
   renderEnd();
 }
+function me() { return G.teams[G.human]; }
+const nmOf = id => esc(G.byId[id].name);
+const shortName = n => { const p = String(n).split(' '); return p.length > 1 ? p[0][0] + '. ' + p.slice(1).join(' ') : n; };
 
 // ---------- draft ----------
-// verwachtingsfactor zoals hij na de draft berekend wordt, op de huidige ploegen
-function factorPreview(d, ti) {
-  const HC = G.cfg.handicap || { perSd: 0, max: 0 }, str = d.rosters.map(r => teamStrength(r, G.cw)), mean = str.reduce((a, b) => a + b, 0) / str.length, sd = Math.sqrt(str.reduce((a, b) => a + (b - mean) ** 2, 0) / str.length) || 1;
-  return Math.round(Math.min(1 + HC.max, Math.max(1 - HC.max, 1 - HC.perSd * (str[ti] - mean) / sd)) * 100) / 100;
-}
 function renderDraft() {
   const d = G.draft, pack = humanPack(G), mine = d.rosters[G.human];
-  let h = draftTurnHtml() + courseHtml(G.course, false);
-  const sorted = pack.slice().sort((a, b) => SORT === 'spec' ? b.spec - a.spec : b.pct[SORT] - a.pct[SORT]);
-  h += `<div class="card"><h2>Draft – pick ${d.pick + 1} van ${d.per}</h2>${d.mode === 'band' ? `<div class="mb6">Ronde ${d.round + 1}: renners van gelijke sterkte. Jij kiest als <b>${bandOrder(d).indexOf(G.human) + 1}e van ${d.n}</b>${d.round ? ' (wie tot nu toe de zwakste ploeg heeft, kiest eerst)' : ' (volgorde geloot)'}.</div>` + (d.round ? (() => { const v = d.order.map(t => [t, teamStrength(d.rosters[t], G.cw)]).sort((a, b) => b[1] - a[1]); const rk = v.findIndex(x => x[0] === G.human) + 1; return `<div class="mut mb6">Jouw ploeg staat <b>${rk}e van ${d.n}</b> in ploegsterkte (je beste renners, wat hun type ook is, gewogen naar het parcours). Verwachtingsfactor als de draft nu stopte: <b>${fx(factorPreview(d, G.human))}</b>.${rk <= 3 ? ' Dat is het prijskaartje van een sterke ploeg: wie bovenaan staat, kiest als laatste en heeft soms nog maar één renner over.' : ''}</div>`; })() : '') + (d.log.filter(x => x.round === d.round).length ? `<div class="mut mb6">Al gekozen deze ronde: ${d.log.filter(x => x.round === d.round).map(x => esc(RIDER_NAME(x.id))).join(', ')}</div>` : '') : ''}<div class="mut mb8">Tik op een renner om hem te kiezen. Scores 0–99: beter dan zoveel procent van het peloton. 🤝 = ploegmaat van iemand in je ploeg: als knecht helpt hij die renner ${Math.round(G.cfg.chem * 100)}% beter.</div>
-    <div class="row mb10"><label class="mut">Sorteer op <select id="sort"><option value="spec">algemene waarde</option>${STATS.map(s => `<option value="${s[0]}"${SORT === s[0] ? ' selected' : ''}>${s[1]}</option>`).join('')}</select></label></div><div class="packs">`;
-  sorted.forEach(r => { const mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam); h += `<div class="rider bd-grn" data-pick="${r.id}"${mates.length ? '' : ''}><b>${esc(r.name)}</b><div class="mut">${CATN[r.cat]} · ${esc(r.realTeam)}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}<div class="small mt4">Sterk in: ${strongIn(r)}</div>${statBlock(r)}</div>`; });
-  h += '</div></div>';
-  h += `<div class="card"><h2>Jouw ploeg (${mine.length}/${d.per})</h2>` + (mine.length ? '<div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Echte ploeg</th>' + STATS.map(s => `<th class="n">${s[1]}</th>`).join('') + '</tr>' + mine.map(r => `<tr><td>${esc(r.name)}</td><td class="mut">${CATN[r.cat]}</td><td class="mut">${esc(r.realTeam || '')}${mine.some(m => m !== r && m.realTeam && m.realTeam === r.realTeam) ? ' 🤝' : ''}</td>` + STATS.map(s => `<td class="n">${r.pct[s[0]]}</td>`).join('') + '</tr>').join('') + '</table></div>' : '<div class="mut">Nog niemand gekozen.</div>') + '</div>';
-  $('app').innerHTML = h;
-  $('sort').onchange = e => { SORT = e.target.value; renderDraft(); };
   const myTurn = ONLINE.state.game.turn === G.human;
-  document.querySelectorAll('[data-pick]').forEach(el => { if (!myTurn) { el.classList.add('locked'); return; } el.onclick = async () => { if (!confirm('Kies ' + RIDER_NAME(+el.dataset.pick) + '?')) return; try { await api('pick', { id: ONLINE.compId, riderId: +el.dataset.pick }); openComp(ONLINE.compId); } catch (e) { alert(e.message); openComp(ONLINE.compId); } }; });
+  const sorted = pack.slice().sort((a, b) => SORT === 'spec' ? b.spec - a.spec : b.pct[SORT] - a.pct[SORT]);
+  let h = draftTurnHtml();
+  let info = `Ronde ${d.round + 1}: renners van gelijke sterkte. Jij kiest als <b>${bandOrder(d).indexOf(G.human) + 1}e van ${d.n}</b>${d.round ? ' (wie tot nu toe de zwakste ploeg heeft, kiest eerst)' : ' (volgorde geloot)'}.`;
+  if (d.round) {
+    const v = d.order.map(t => [t, teamStrength(d.rosters[t], G.cw)]).sort((a, b) => b[1] - a[1]), rk = v.findIndex(x => x[0] === G.human) + 1;
+    info += ` Jouw ploeg staat <b>${rk}e van ${d.n}</b> in ploegsterkte. Verwachtingsfactor als de draft nu stopte: <b>${fx(factorPreview(d, G.human))}</b>.${rk <= 3 ? ' Wie bovenaan staat, kiest als laatste: dat is de prijs van een sterke ploeg.' : ''}`;
+  }
+  const taken = d.log.filter(x => x.round === d.round);
+  h += `<div class="card"><h2>${myTurn ? 'Kies je renner' : 'Beschikbare renners'} <span class="mut">pick ${d.pick + 1} van ${d.per}</span></h2><div class="mut mb8">${info}</div>${taken.length ? `<div class="mut mb8">Al gekozen deze ronde: ${taken.map(x => esc(RIDER_NAME(x.id))).join(', ')}</div>` : ''}
+    <div class="row between mb12"><span class="mut">Scores 0–99: beter dan zoveel procent van het peloton. 🤝 = ploegmaat van iemand in je ploeg (helpt ${Math.round(G.cfg.chem * 100)}% beter als knecht).</span><label class="mut row">Sorteer <select id="sort"><option value="spec">algemene waarde</option>${STATS.map(s => `<option value="${s[0]}"${SORT === s[0] ? ' selected' : ''}>${s[1]}</option>`).join('')}</select></label></div><div class="packs">`;
+  sorted.forEach(r => {
+    const mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam);
+    h += `<div class="rider cat-${r.cat}${mates.length ? ' chem' : ''}${myTurn ? '' : ' locked'}" data-pick="${r.id}"><span class="pickcta">Kies →</span><b>${esc(r.name)}</b><div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}<div class="small mt4">Sterk in: ${strongIn(r)}</div>${statBlock(r)}</div>`;
+  });
+  h += '</div></div>';
+  h += `<div class="card"><h2>Jouw ploeg <span class="mut">${mine.length} van ${d.per}</span></h2>` + (mine.length ? '<div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Echte ploeg</th>' + STATS.map(s => `<th class="n">${STAT_SHORT[s[0]]}</th>`).join('') + '</tr>' + mine.map(r => `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td class="mut">${esc(r.realTeam || '')}${mine.some(m => m !== r && m.realTeam && m.realTeam === r.realTeam) ? ' 🤝' : ''}</td>` + STATS.map(s => `<td class="n">${r.pct[s[0]]}</td>`).join('') + '</tr>').join('') + '</table></div>' : '<div class="mut">Nog niemand gekozen.</div>') + '</div>';
+  h += courseHtml(G.course, false);
+  paint(h, 'draft');
+  $('sort').onchange = e => { SORT = e.target.value; renderDraft(); };
+  document.querySelectorAll('[data-pick]').forEach(el => {
+    if (!myTurn) return;
+    el.onclick = async () => {
+      if (!confirm('Kies ' + RIDER_NAME(+el.dataset.pick) + '?')) return;
+      el.classList.add('locked');
+      try { await api('pick', { id: ONLINE.compId, riderId: +el.dataset.pick }); openComp(ONLINE.compId); } catch (e) { alert(e.message); openComp(ONLINE.compId); }
+    };
+  });
   tickClock();
 }
+// wie is er aan de beurt in de draft, en hoe lang nog
+function draftTurnHtml() {
+  const s = ONLINE.state, turn = s.game.turn, p = s.players.find(x => x.team === turn);
+  const mine = turn === G.human;
+  const who = mine ? '<span class="turn-me">Jij bent aan de beurt</span>' : p ? `<b>${esc(p.name)}</b> is aan het kiezen` : 'Een AI-ploeg kiest';
+  const last = (G.draft.log || []).slice().reverse().find(x => s.players.some(q => q.team === x.team));
+  const lastTxt = last ? `Laatste pick van een speler: ${esc(s.players.find(q => q.team === last.team).name)} koos ${esc(RIDER_NAME(last.id))}.` : '';
+  return `<div class="racebar"><div class="no"><small>Draft</small><b>${G.draft.round + 1}</b></div><div class="mid"><div class="title"><h1>${who}</h1></div><div class="meta">Ronde ${G.draft.round + 1} van ${G.draft.per}. ${lastTxt} Wie niet op tijd kiest, laat zijn assistent kiezen.</div></div>${s.comp.deadline ? `<div class="act"><div class="clock"><small>Tijd om te kiezen</small><span class="cd">${fmtLeft(new Date(s.comp.deadline) - Date.now())}</span></div></div>` : ''}</div><div class="mb12"></div>`;
+}
 
-// ---------- etappe plannen ----------
-function me() { return G.teams[G.human]; }
 // rollen en hun naam hangen af van het type rit
 // "Bollentrui verdedigen" kan alleen als jouw ploeg de bollentrui heeft
 function canDefendKom() { const cl = G && classificationsFor(); const lead = cl && cl.kom[0]; return !!(lead && lead.kom > 0 && lead.teamIdx === G.human); }
@@ -133,27 +206,11 @@ const defRF = (role, fam) => ({ gc: [role === 'kopman' && fam !== 'F', 4], green
 function applyRF(rid, x) {
   const r = G.byId[rid], rf = x.rf;
   const others = G.teams.flatMap(t => t.idx === G.human ? [] : t.riders.filter(o => !o.out));
-  x.react = others.filter(o => (rf.gc[0] && Math.abs(o.gcTime - r.gcTime) <= rf.gc[1] * 60) || (rf.green[0] && o.green > 0 && Math.abs(o.green - r.green) <= rf.green[1]) || (rf.kom[0] && o.kom > 0 && Math.abs(o.kom - r.kom) <= rf.kom[1])).map(o => o.id);
+  const gcMan = o => G.state.gcTop && G.state.gcTop.size ? G.state.gcTop.has(o.id) : o.st.GC > 0.85; // zoals de AI: alleen echte klassementsmannen
+  x.react = others.filter(o => (rf.gc[0] && gcMan(o) && Math.abs(o.gcTime - r.gcTime) <= rf.gc[1] * 60) || (rf.green[0] && o.green > 0 && Math.abs(o.green - r.green) <= rf.green[1]) || (rf.kom[0] && o.kom > 0 && Math.abs(o.kom - r.kom) <= rf.kom[1])).map(o => o.id);
 }
-let OPEN_REACT = null, REACT_SORT = 'gc';
-function reactHtml(r, x, full) {
-  const n = (x.react || []).length, rf = x.rf, open = OPEN_REACT === r.id;
-  if (!full) return `<div class="row mt6"><span>Reageert op <b>${n}</b> renner${n === 1 ? '' : 's'}</span><button class="sec btn-sm" data-ropen="${r.id}">${open ? 'Lijst sluiten' : 'Lijst bewerken'}</button></div>`;
-  let h = `<div class="card bd-acc" id="reactCard"><div class="row between"><h2 class="m0">Reactielijst van ${esc(r.name)} <span class="mut">(${n})</span></h2><button class="sec" data-ropen="${r.id}">Sluiten</button></div>`;
-  const box = (k, label, unit) => `<div><label><input type="checkbox" data-rfon="${r.id}:${k}"${rf[k][0] ? ' checked' : ''}> ${label} binnen</label> <input class="w56" type="number" min="0" data-rfv="${r.id}:${k}" value="${rf[k][1]}"> ${unit}</div>`;
-  h += `<div class="mut my4">Filters vullen de lijst; daarna kan je zelf aan- of uitvinken.</div>${box('gc', 'Klassement', 'min')}${box('green', 'Groen', 'ptn')}${box('kom', 'Bollen', 'ptn')}<button class="sec my4" data-rfapply="${r.id}">Filters toepassen</button>`;
-  const others = G.teams.flatMap(t => t.idx === G.human ? [] : t.riders.filter(o => !o.out));
-  const lead = Math.min(...G.teams.flatMap(t => t.riders.filter(o => !o.out)).map(o => o.gcTime));
-  const sorters = { gc: (a, b) => a.gcTime - b.gcTime, green: (a, b) => b.green - a.green, kom: (a, b) => b.kom - a.kom, wins: (a, b) => b.stageWins - a.stageWins || a.gcTime - b.gcTime };
-  const sel = new Set(x.react || []);
-  const list = others.slice().sort((a, b) => (sel.has(b.id) - sel.has(a.id)) || sorters[REACT_SORT](a, b));
-  h += `<div class="mut">Sorteer: <select data-rsort="${r.id}">${[['gc', 'Geel'], ['green', 'Groen'], ['kom', 'Bollen'], ['wins', 'Ritzeges']].map(([k, l]) => `<option value="${k}"${REACT_SORT === k ? ' selected' : ''}>${l}</option>`).join('')}</select> <button class="sec px6" data-rclear="${r.id}">Niemand</button></div>`;
-  h += `<div class="scroll mh420"><table class="fs13"><tr><th></th><th>Renner</th><th>Ploeg</th><th class="n">Geel</th><th class="n">Groen</th><th class="n">Bol</th><th class="n">Rit</th></tr>` + list.map(o => `<tr><td><input type="checkbox" data-rpick="${r.id}:${o.id}"${sel.has(o.id) ? ' checked' : ''}></td><td>${esc(o.name)}</td><td class="mut">${teamTag(o.teamIdx)}</td><td class="n">${o.gcTime - lead > 0 ? '+' + fmtT(o.gcTime - lead) : '–'}</td><td class="n">${o.green || ''}</td><td class="n">${o.kom || ''}</td><td class="n">${o.stageWins || ''}</td></tr>`).join('') + '</table></div>';
-  return h + '</div>';
-}
-const dayKeep0 = 0;
 const REST_OPT = { rust: ['Volledig rusten', 'Iedereen recupereert de volle 20 stamina.'], verken: ['Volgende rit verkennen', 'Maar 12 stamina terug, maar je kopmannen en schaduwkopmannen rijden de volgende rit 3% sterker (niet in een vlakke rit).'], aanval: ['Aanval voorbereiden', 'Maar 12 stamina terug, maar je vluchters raken de volgende rit veel makkelijker mee in de vlucht.'] };
-const weatherTxt = w => !w ? '' : [w.wind ? '💨 zijwind' : '', w.rain ? '🌧 regen' : ''].filter(Boolean).join(' · ') || '☀ droog en windstil';
+const weatherTxt = w => !w ? '' : [w.wind ? 'zijwind' : '', w.rain ? 'regen' : ''].filter(Boolean).join(' en ') || 'droog en windstil';
 const dayKeep = () => PLAN ? { front: PLAN.front, tyres: PLAN.tyres, rest: PLAN.rest, race: PLAN.race } : {};
 function roleKey(x) { return x.defend ? 'defend:' + x.defend : x.role === 'vlucht' && x.goal ? 'vlucht:' + x.goal : x.role; }
 function roleLabel(role, goal, fam) {
@@ -200,55 +257,6 @@ function favRank(stage) {
   const all = G.teams.flatMap(t => t.riders.filter(r => !r.out));
   return all.map(r => [r.id, basePerf(r, stage.type) * staminaMult(r.stamina)]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
 }
-const nmOf = id => esc(G.byId[id].name);
-// assistent-ploegleider: het voorstel in gewone taal, met de reden erbij
-function assistantHtml(up, fam) {
-  const S = suggestion(), R = S.roles, rank = favRank(up.stage), t = me(), alive = t.riders.filter(r => !r.out);
-  const rk = id => rank.indexOf(id) + 1, L = [];
-  const ATKN = { slot: fam === 'M' ? 'op de slotklim' : 'in de finale', voorlaatste: fam === 'M' ? 'op de voorlaatste klim' : 'op de voorlaatste helling', eerste: 'van ver', laatste: 'in de laatste kilometers' };
-  if (fam === 'TT') {
-    const v = alive.filter(r => R[r.id].role === 'kopman');
-    L.push(`Voluit: ${v.map(r => nmOf(r.id)).join(', ') || 'niemand'}. De rest rijdt rustig om krachten te sparen.`);
-  } else {
-    alive.filter(r => R[r.id].role === 'kopman').forEach(r => {
-      const k = rk(r.id), ks = alive.filter(x => R[x.id].protect === r.id).length;
-      L.push(`⭐ <b>${nmOf(r.id)}</b> rijdt voor de rit, met ${ks} knecht${ks === 1 ? '' : 'en'}. ${k <= 3 ? `Hij is ${k === 1 ? 'de grootste' : 'een van de grootste'} kanshebber${k === 1 ? '' : 's'} vandaag (${k}e).` : k <= 12 ? `Hij hoort bij de kanshebbers (${k}e); een goede tactiek kan het verschil maken.` : `Winnen wordt moeilijk (${k}e kanshebber), maar ereplaatsen leveren ook punten op.`}${fam !== 'F' && R[r.id].atk && R[r.id].atk !== 'geen' ? ` Ik zou hem ${ATKN[R[r.id].atk]} laten aanvallen.` : fam !== 'F' ? ' Ik zou hem laten afwachten en reageren.' : ''}`);
-    });
-    alive.filter(r => R[r.id].role === 'beschermd').forEach(r => L.push(`🛡 <b>${nmOf(r.id)}</b> blijft beschermd in het peloton: vandaag valt er voor hem weinig te winnen, en zo spaart hij krachten.`));
-    alive.filter(r => R[r.id].role === 'vrij').forEach(r => L.push(`⚔ <b>${nmOf(r.id)}</b> krijgt vrijheid in de finale (${rk(r.id)}e kanshebber).`));
-    if (!alive.some(r => ['kopman', 'vrij'].includes(R[r.id].role))) L.push('Vandaag hebben we niemand die mee kan voor de zege in het peloton. Ik zou op de vlucht gokken en de rest laten sparen.');
-    alive.filter(r => R[r.id].role === 'vlucht').forEach(r => L.push(`🏃 <b>${nmOf(r.id)}</b> probeert mee te gaan in de vlucht${R[r.id].goal === 'kom' ? ' voor de bergpunten' : R[r.id].goal === 'green' ? ' voor de tussensprint' : ''}.`));
-    const gr = alive.filter(r => R[r.id].role === 'grup');
-    if (gr.length) L.push(`🐢 ${gr.map(r => `<b>${nmOf(r.id)}</b> (${Math.round(r.stamina)})`).join(', ')} ${gr.length > 1 ? 'sparen' : 'spaart'} zich in de groupetto.`);
-    L.push(S.race === 'hard_laat' ? 'Koersplan: <b>de finale hard maken</b>. Onze kopman is een van de sterksten; een harde finale lost zijn rivalen.' : 'Koersplan: <b>rustig</b>. Laat anderen het werk doen en hou de knechten fris.');
-  }
-  const next = G.course.slice(G.ci + 1).filter(c => c.type !== 'REST').slice(0, 2);
-  if (next.length) L.push(`<span class="mut">Vooruitblik: ${next.map(c => SUB_NAME[c.type].toLowerCase()).join(', daarna ')}.${next.some(c => FAM[c.type] === 'M') ? ' Spaar wie je in de bergen nodig hebt.' : ''}</span>`);
-  return `<div class="card bd-grn"><div class="row between"><h2 class="m0">🧑‍💼 Je assistent-ploegleider stelt voor</h2><button class="sec" data-tpl="ai">Voorstel overnemen</button></div>${L.map(x => `<div class="mt6">${x}</div>`).join('')}</div>`;
-}
-// voorspelling: favorieten, wie het hard maakt, kans op een vlucht, wie moe is
-function predictionHtml(up) {
-  const s = up.stage, fam = FAM[s.type], rank = favRank(s);
-  const all = G.teams.flatMap(t => t.riders.filter(r => !r.out)), lead = Math.min(...all.map(r => r.gcTime));
-  const stars = i => i < 3 ? '★★★' : i < 7 ? '★★' : '★';
-  let h = `<div class="card"><h2>Favorieten voor etappe ${up.no}</h2><div class="mut mb6">Volgens sterkte op dit terrein en vorm (stamina). Tactiek, pech en dagvorm kunnen alles veranderen.</div><div class="scroll"><table><tr><th>#</th><th>Renner</th><th>Ploeg</th><th>Type</th><th class="n">Stamina</th><th>Kans</th></tr>` +
-    rank.slice(0, 12).map((id, i) => { const r = G.byId[id]; return `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td class="mut">${teamTag(r.teamIdx)}</td><td class="mut">${CATN[r.cat]}</td><td class="n">${Math.round(r.stamina)}</td><td class="c-acc">${stars(i)}</td></tr>`; }).join('') + '</table></div></div>';
-  if (fam !== 'TT') {
-    const L = [];
-    const vb = ((G.cfg.vluchtBase[s.type] ?? G.cfg.vluchtBase[fam]) || 0) * 2.2;
-    L.push(`<b>Kans dat de vlucht het haalt:</b> ${vb > 0.6 ? 'groot' : vb > 0.3 ? 'middelmatig' : 'klein'}.${fam === 'F' ? ' De sprintersploegen rijden meestal achter de vlucht.' : ''}`);
-    if (fam === 'M' || s.type === 'HU' || (fam === 'H' && hillyOf(s) > 0.6)) {
-      const gcTop = rank.slice(0, 6).map(id => G.byId[id]).filter(r => r.st.GC > 0.85).slice(0, 3);
-      if (gcTop.length) L.push(`<b>Wie maakt het mogelijk hard:</b> ${gcTop.map(r => `${teamTag(r.teamIdx)} (${esc(r.name)})`).join(', ')}. Sterke klassementsploegen maken de finale vaak zwaar.`);
-    } else L.push('<b>Koers:</b> waarschijnlijk een rustige dag tot de finale; klassementsploegen houden hun kopman beschermd.');
-    if (s.weather && s.weather.wind) L.push('<b>Zijwind:</b> kans op waaiers. Ploegen met klassementsmannen rijden meestal vooraan.');
-    const tired = all.filter(r => r.teamIdx !== G.human && r.stamina < 45 && (r.gcTime - lead < 600 || r.green > 80 || r.kom > 20)).sort((a, b) => a.stamina - b.stamina).slice(0, 6);
-    L.push(`<b>Vermoeide rivalen:</b> ${tired.length ? tired.map(r => `${esc(r.name)} (${Math.round(r.stamina)})`).join(', ') + '. Wie moe is, kan vandaag een crisis krijgen.' : 'niemand van de kanshebbers zit echt diep.'}`);
-    h += `<div class="card"><h2>Verwachte koers</h2>${L.map(x => `<div class="mb6">${x}</div>`).join('')}</div>`;
-  }
-  return h;
-}
-// knechten per kopman doorlopend nummeren (1, 2, 3 …) en ongeldige koppelingen opruimen; in een tijdrit is er alleen voluit of sparen
 function normalize(plan) {
   const fam = FAM[upcomingStage(G).stage.type];
   const R = plan.roles;
@@ -291,82 +299,234 @@ function template(kind) {
 }
 function defaultPlan() { if (!PLAN) PLAN = aiSuggestion(); return PLAN; }
 const ptsTxt = a => a.slice(0, 5).join('-') + (a.length > 5 ? '…' : '');
+
+// ---------- de rit plannen ----------
+let OPEN_REACT = null, REACT_SORT = 'gc';
+let OPEN_RIDER = null, JUST_OPENED = null;
+const ROLE_COL = { kopman: '#ffd31a', knecht: '#c9c7c0', shadow: '#5aa2ff', vrij: '#ff8a1f', vlucht: '#ff5d8f', 'vlucht:kom': '#e3322b', 'vlucht:green': '#1fb35a', 'defend:kom': '#e3322b', beschermd: '#b392ff', grup: '#5d6068' };
+const RACE_SHORT = { rustig: 'Knechten sparen', tempo: 'Rit iets zwaarder', hard_laat: 'Rivalen lossen laat', hard_vroeg: 'Zwaar voor iedereen' };
+const isLocked = () => !!(typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.myReady);
+const qa = sel => document.querySelectorAll(sel);
+function rerender() { const y = window.scrollY; renderStagePlan(); window.scrollTo(0, y); }
+// een rij knoppen waarvan er één gekozen is
+function seg(options, current, attr, id, cls = '') {
+  return `<div class="seg ${cls}">${options.map(([v, l, small]) => `<button class="${String(current) === String(v) ? 'on' : ''}" data-${attr}="${id}" data-v="${v}">${l}${small ? `<small>${small}</small>` : ''}</button>`).join('')}</div>`;
+}
+
+// ---------- assistent ----------
+function assistantLines(up, fam) {
+  const S = suggestion(), R = S.roles, rank = favRank(up.stage), t = me(), alive = t.riders.filter(r => !r.out);
+  const rk = id => rank.indexOf(id) + 1, L = [];
+  const ATKN = { slot: fam === 'M' ? 'op de slotklim' : 'in de finale', voorlaatste: fam === 'M' ? 'op de voorlaatste klim' : 'op de voorlaatste helling', eerste: 'van ver', laatste: 'in de laatste kilometers' };
+  if (fam === 'TT') {
+    const v = alive.filter(r => R[r.id].role === 'kopman');
+    L.push(`Voluit: ${v.map(r => '<b>' + nmOf(r.id) + '</b>').join(', ') || 'niemand'}. De rest rijdt rustig om krachten te sparen.`);
+  } else {
+    alive.filter(r => R[r.id].role === 'kopman').forEach(r => {
+      const k = rk(r.id), ks = alive.filter(x => R[x.id].protect === r.id).length;
+      L.push(`<b>${nmOf(r.id)}</b> rijdt voor de rit met ${ks} knecht${ks === 1 ? '' : 'en'}. ${k <= 3 ? `${k === 1 ? 'De grootste' : 'Een van de grootste'} kanshebber${k === 1 ? '' : 's'} (${k}e).` : k <= 12 ? `Hoort bij de kanshebbers (${k}e).` : `Winnen wordt moeilijk (${k}e), ereplaatsen leveren ook punten op.`}${fam !== 'F' && R[r.id].atk && R[r.id].atk !== 'geen' ? ` Aanvallen ${ATKN[R[r.id].atk]}.` : fam !== 'F' ? ' Afwachten en reageren.' : ''}`);
+    });
+    alive.filter(r => R[r.id].role === 'beschermd').forEach(r => L.push(`<b>${nmOf(r.id)}</b> blijft beschermd in het peloton en spaart zich.`));
+    alive.filter(r => R[r.id].role === 'vrij').forEach(r => L.push(`<b>${nmOf(r.id)}</b> krijgt vrijheid in de finale (${rk(r.id)}e kanshebber).`));
+    if (!alive.some(r => ['kopman', 'vrij'].includes(R[r.id].role))) L.push('Niemand kan vandaag mee voor de zege in het peloton. Gok op de vlucht en laat de rest sparen.');
+    alive.filter(r => R[r.id].role === 'vlucht').forEach(r => L.push(`<b>${nmOf(r.id)}</b> zoekt de vlucht${R[r.id].goal === 'kom' ? ' voor de bergpunten' : R[r.id].goal === 'green' ? ' voor de tussensprint' : ''}.`));
+    const gr = alive.filter(r => R[r.id].role === 'grup');
+    if (gr.length) L.push(`${gr.map(r => `<b>${nmOf(r.id)}</b> (${Math.round(r.stamina)})`).join(', ')} ${gr.length > 1 ? 'sparen' : 'spaart'} zich in de groupetto.`);
+    L.push(S.race === 'hard_laat' ? 'Koersplan: <b>de finale hard maken</b>, onze kopman is een van de sterksten.' : 'Koersplan: <b>rustig</b>, laat anderen het werk doen.');
+  }
+  const next = G.course.slice(G.ci + 1).filter(c => c.type !== 'REST').slice(0, 2);
+  const foot = next.length ? `Vooruitblik: ${next.map(c => SUB_NAME[c.type].toLowerCase()).join(', daarna ')}.${next.some(c => FAM[c.type] === 'M') ? ' Spaar wie je in de bergen nodig hebt.' : ''}` : '';
+  return { L, foot };
+}
+function assistantCard(up, fam) {
+  const { L, foot } = assistantLines(up, fam);
+  return `<div class="card assist"><h2>Je assistent stelt voor</h2><ul>${L.map(x => `<li>${x}</li>`).join('')}</ul>${foot ? `<div class="help">${foot}</div>` : ''}<button class="sec sm mt10" data-tpl="ai"><span class="btn-label">Voorstel overnemen <span class="arrow">→</span></span></button></div>`;
+}
+
+// ---------- voorspelling ----------
+function predictionHtml(up) {
+  const s = up.stage, fam = FAM[s.type], rank = favRank(s);
+  const all = G.teams.flatMap(t => t.riders.filter(r => !r.out)), lead = Math.min(...all.map(r => r.gcTime));
+  const stars = i => i < 3 ? '★★★' : i < 7 ? '★★<span class="mut">★</span>' : '★<span class="mut">★★</span>';
+  let h = `<div class="grid wide"><div class="card"><h2>Favorieten <span class="mut">etappe ${up.no}</span></h2><div class="mut mb8">Volgens sterkte op dit terrein en vorm (stamina). Tactiek, pech en dagvorm kunnen alles veranderen.</div><div class="scroll"><table><tr><th>#</th><th>Renner</th><th>Ploeg</th><th>Type</th><th class="n">Stamina</th><th>Kans</th></tr>` +
+    rank.slice(0, 12).map((id, i) => { const r = G.byId[id]; return `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b></td><td class="mut">${teamTag(r.teamIdx)}</td><td class="mut">${CATN[r.cat]}</td><td class="n">${Math.round(r.stamina)}</td><td class="c-acc">${stars(i)}</td></tr>`; }).join('') + '</table></div></div>';
+  if (fam !== 'TT') {
+    const L = [];
+    const vb = ((G.cfg.vluchtBase[s.type] ?? G.cfg.vluchtBase[fam]) || 0) * 2.2;
+    L.push(['Vlucht', `Kans dat de vlucht het haalt: <b>${vb > 0.6 ? 'groot' : vb > 0.3 ? 'middelmatig' : 'klein'}</b>.${fam === 'F' ? ' De sprintersploegen rijden meestal achter de vlucht.' : ''}`]);
+    if (fam === 'M' || s.type === 'HU' || (fam === 'H' && hillyOf(s) > 0.6)) {
+      const gcTop = rank.slice(0, 6).map(id => G.byId[id]).filter(r => r.st.GC > 0.85).slice(0, 3);
+      if (gcTop.length) L.push(['Wie maakt het hard', `${gcTop.map(r => `${teamTag(r.teamIdx)} <span class="mut">(${esc(r.name)})</span>`).join(', ')}. Sterke klassementsploegen maken de finale vaak zwaar.`]);
+    } else L.push(['Koers', 'Waarschijnlijk een rustige dag tot de finale; klassementsploegen houden hun kopman beschermd.']);
+    if (s.weather && s.weather.wind) L.push(['Zijwind', 'Kans op waaiers. Ploegen met klassementsmannen rijden meestal vooraan.']);
+    const tired = all.filter(r => r.teamIdx !== G.human && r.stamina < 45 && (r.gcTime - lead < 600 || r.green > 80 || r.kom > 20)).sort((a, b) => a.stamina - b.stamina).slice(0, 6);
+    L.push(['Vermoeide rivalen', tired.length ? tired.map(r => `${esc(r.name)} <span class="mut">(${Math.round(r.stamina)})</span>`).join(', ') + '. Wie moe is, kan vandaag een crisis krijgen.' : 'Niemand van de kanshebbers zit echt diep.']);
+    h += `<div class="card"><h2>Verwachte koers</h2>${L.map(([k, v]) => `<div class="block"><div class="sub-h">${k}</div><div>${v}</div></div>`).join('')}</div>`;
+  }
+  return h + '</div>';
+}
+
+// ---------- de rit zelf ----------
+const ptsTxt2 = a => a.slice(0, 5).join('-') + (a.length > 5 ? '…' : '');
 function pointsHtml(s) {
   const pl = pointsPlan(s), ev = [];
-  pl.sprints.forEach(x => ev.push([x.km, 0, `🟢 <b>km ${x.km}</b> · Tussensprint <span class="mut">${ptsTxt(x.pts)}</span>`]));
-  pl.climbs.forEach(c => ev.push([c.km, c.finish ? 2 : 1, `🔴 <b>${c.finish ? 'km ' + c.km + ' (finish)' : 'km ' + c.km}</b> · ${c.cat === 'HC' ? 'Buiten categorie' : 'Cat ' + c.cat}${c.decisive ? ' · laatste klim' : ''} <span class="mut">${ptsTxt(c.pts)}</span>`]));
-  ev.push([s.km, 3, `🏁 <b>km ${s.km}</b> · Finish <span class="mut">groene punten ${ptsTxt((G.cfg.greenFinish && G.cfg.greenFinish[FAM[s.type]]) || pl.finishGreen)}${G.cfg.teamDaily && FAM[s.type] !== 'F' ? ' · ploegenuitslag ' + ptsTxt(G.cfg.teamDaily) + ' managerpunten' : ''}</span>`]);
-  const items = ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => `<div>${x[2]}</div>`);
-  return `<div class="mt6 fs13">${items.join('')}</div>` + (pl.climbs.length ? `<div class="mut mt2">Bergpunten onderweg gaan naar de vlucht. De laatste klim: bij een aankomst bergop pakken de besten van de dag de punten, anders de vlucht als die vooruit blijft.</div>` : '');
+  pl.sprints.forEach(x => ev.push([x.km, 0, `<span class="pill" style="box-shadow:inset 3px 0 0 var(--grn)">Tussensprint</span> <span class="mut">${ptsTxt2(x.pts)}</span>`]));
+  pl.climbs.forEach(c => ev.push([c.km, c.finish ? 2 : 1, `<span class="pill" style="box-shadow:inset 3px 0 0 ${CAT_COL[c.cat]}">${c.cat === 'HC' ? 'Buiten categorie' : 'Cat ' + c.cat}</span>${c.decisive ? ' <b>laatste klim</b>' : ''} <span class="mut">${ptsTxt2(c.pts)}</span>`]));
+  ev.push([s.km, 3, `<span class="pill">Finish</span> <span class="mut">groene punten ${ptsTxt2((G.cfg.greenFinish && G.cfg.greenFinish[FAM[s.type]]) || pl.finishGreen)}${G.cfg.teamDaily && FAM[s.type] !== 'F' ? ' · ploegenuitslag ' + ptsTxt2(G.cfg.teamDaily) + ' managerpunten' : ''}</span>`]);
+  return `<div class="sub-h mt16">Punten onderweg</div><div class="ptsline">${ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => `<span class="k">km ${x[0]}</span><span>${x[2]}</span>`).join('')}</div>` + (pl.climbs.length ? `<div class="help">Bergpunten onderweg gaan naar de vlucht. Op de laatste klim pakken bij een aankomst bergop de besten van de dag de punten, anders de vlucht als die vooruit blijft.</div>` : '');
 }
-function renderStagePlan() {
-  const up = upcomingStage(G); const s = up.stage, fam = FAM[s.type];
-  const t = me(), plan = normalize(defaultPlan()), R = plan.roles;
-  const alive = t.riders.filter(r => !r.out);
-  let h = '';
-  if (TAB === 'res' && !LASTLOG) TAB = 'plan';
-  // 1. de rit
-  h += `<div class="card"><div class="row between"><h2 class="m0">Etappe ${up.no}: ${SUB_NAME[s.type]} <span class="mut">· ${s.km} km</span></h2></div><div class="my4">Weersvoorspelling: <b>${weatherTxt(s.weather)}</b></div>${up.restBefore ? '<div class="mut c-grn">Eerst is er een rustdag. Kies hieronder bij "Jouw plan" wat je ploeg ermee doet.</div>' : ''}${profileSvg(s.profile, fam, 300, 60)}<div class="mut">${climbsTxt(s)} · ${s.finish}</div>`;
-  h += fam === 'TT' ? `<div class="mut mt6">Tijdrit: iedereen rijdt individueel. Kies per renner voluit of rustig; rustig spaart stamina maar kost tijd. Geen tussensprint en geen bergpunten; aan de finish groene punten ${ptsTxt(G.cfg.greenFinish.TT)}.</div>` : `<details class="mt6"><summary>Punten onderweg</summary>${pointsHtml(s)}</details>`;
-  h += '</div>';
+function stageInfoHtml(up) {
+  const s = up.stage, fam = FAM[s.type], t = me();
+  let h = `<div class="card"><div class="stagehead"><h2>Etappe ${up.no} · ${SUB_NAME[s.type]}</h2><span class="mut">${esc(s.finish || '')}</span></div>${profileTv(s, { h: 170 })}
+    <div class="facts"><div class="fact"><small>Afstand</small><b>${s.km} km</b></div><div class="fact"><small>Beklimmingen</small><b>${(s.climbs || []).length || '–'}</b></div>${s.cobbles ? `<div class="fact"><small>Kasseistroken</small><b>${s.cobbles}</b></div>` : ''}<div class="fact"><small>Weer</small><b>${weatherTxt(s.weather)}</b></div>${up.restBefore ? '<div class="fact"><small>Vooraf</small><b>Rustdag</b></div>' : ''}</div>`;
+  h += fam === 'TT' ? `<div class="help">Tijdrit: iedereen rijdt individueel. Kies per renner voluit of rustig; rustig spaart stamina maar kost tijd. Geen tussensprint en geen bergpunten; aan de finish groene punten ${ptsTxt2(G.cfg.greenFinish.TT)}.</div>` : pointsHtml(s);
+  h += '</div><div class="grid wide">';
   // komende ritten
-  const rest = G.course.slice(G.ci);
-  let nr = G.stageNo, shown = 0;
-  const rows = rest.map(c => { if (c.type === 'REST') return '<tr><td></td><td colspan="4" class="mut">Rustdag (+20 stamina)</td></tr>'; nr++; return `<tr><td>${nr}</td><td><span class="pill ${FAM[c.type]}">${SUB_NAME[c.type]}</span></td><td class="n">${c.km}</td><td>${profileSvg(c.profile, FAM[c.type], 120, 26)}</td><td class="mut">${climbsTxt(c)}</td></tr>`; });
-  h += `<div class="card"><details${up.no === 1 ? ' open' : ''}><summary><b>Komende ritten</b> <span class="mut">(${rest.filter(c => c.type !== 'REST').length} te gaan)</span></summary><div class="scroll"><table>${rows.join('')}</table></div></details></div>`;
-  // mijn renners en hun stamina
-  h += `<div class="card"><h2>Jouw renners</h2><div class="mut mb6">Verwachtingsfactor: <b>${fx(t.factor)}</b> (${t.strengthRank}e sterkste draft van ${G.teams.length}).</div><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Stamina</th><th>Gisteren</th></tr>${t.riders.map(r => { const z = r.hist && r.hist[r.hist.length - 1]; return `<tr><td>${esc(r.name)}</td><td class="mut">${CATN[r.cat]}</td><td>${r.out ? '<span class="mut">' + r.out + '</span>' : stamBar(r.stamina)}</td><td class="mut">${z ? roleLabel(z.role, null, LASTLOG ? LASTLOG.profile : fam).toLowerCase() + ' (−' + z.cost + ')' : '–'}</td></tr>`; }).join('')}</table></div></div>`;
-  const info = h; h = '';
-  // 2. het plan in één oogopslag
-  const name = r => esc(r.name);
-  let sum = '';
-  if (fam !== 'TT') {
-    alive.filter(r => R[r.id].role === 'kopman').forEach(k => {
-      const ks = alive.filter(r => R[r.id].role === 'knecht' && R[r.id].protect === k.id).sort((a, b) => R[a.id].pos - R[b.id].pos);
-      sum += `<div class="mb6"><b>${fam === 'F' ? '🏁' : '⭐'} ${name(k)}</b> <span class="mut">${roleLabel('kopman', null, fam).toLowerCase()}</span>` + (ks.length ? '<div class="knecht-list">' + ks.map((r, i) => `<div>${i + 1}. ${name(r)}${r.realTeam && r.realTeam === k.realTeam ? ' <span class="c-grn" title="Ploegchemie">🤝</span>' : ''} <button class="sec px6" data-up="${r.id}" ${i ? '' : 'disabled'}>▲</button> <button class="sec px6" data-down="${r.id}" ${i < ks.length - 1 ? '' : 'disabled'}>▼</button></div>`).join('') + '</div>' : '<div class="mut ml18">geen knechten</div>') + '</div>';
-    });
-    const grp = (f, label) => { const l = alive.filter(f); return l.length ? `<div><b>${label}</b> ${l.map(r => name(r) + (R[r.id].defend ? ' <span class="mut">(anders ' + (R[r.id].role === 'grup' ? 'groupetto' : R[r.id].protect ? 'knecht van ' + esc(G.byId[R[r.id].protect].name.split(' ').pop()) : 'knecht') + ')</span>' : '')).join(', ')}</div>` : ''; };
-    sum += grp(r => R[r.id].role === 'shadow', '🛡 Schaduwkopman:') + grp(r => R[r.id].role === 'vrij', '⚔ Vrijbuiter:') + grp(r => R[r.id].role === 'vlucht', '🏃 Vlucht:') + grp(r => R[r.id].defend, '🔴 Bollentrui verdedigen:') + grp(r => R[r.id].role === 'grup' && !R[r.id].defend, '🐢 Groupetto:') + grp(r => R[r.id].role === 'knecht' && !R[r.id].protect && !R[r.id].defend, '· Knecht zonder kopman:');
-  } else {
-    sum += `<div><b>Voluit:</b> ${alive.filter(r => R[r.id].role === 'kopman').map(name).join(', ') || '–'}</div><div><b>Rustig:</b> ${alive.filter(r => R[r.id].role !== 'kopman').map(name).join(', ') || '–'}</div>`;
+  let nr = G.stageNo;
+  const rows = G.course.slice(G.ci).map(c => { if (c.type === 'REST') return '<div class="course-row rest"><span></span><span>Rustdag · +20 stamina</span></div>'; nr++; return `<div class="course-row"><span class="no">${nr}</span><span><span class="pill ${FAM[c.type]}">${SUB_NAME[c.type]}</span></span><span class="num mut">${c.km} km</span><span class="prof">${profileSvg(c.profile, FAM[c.type], 200, 30)}</span><span class="clm mut">${climbsTxt(c)}</span></div>`; });
+  h += `<div class="card"><h2>Komende ritten <span class="mut">${G.course.slice(G.ci).filter(c => c.type !== 'REST').length} te gaan</span></h2>${rows.join('')}</div>`;
+  h += `<div class="card"><h2>Jouw renners</h2><div class="mut mb8">Verwachtingsfactor ${fx(t.factor)} · ${t.strengthRank}e sterkste draft van ${G.teams.length}</div><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Stamina</th><th>Gisteren</th></tr>${t.riders.map(r => { const z = r.hist && r.hist[r.hist.length - 1]; return `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td>${r.out ? '<span class="mut">' + r.out + '</span>' : stamBar(r.stamina)}</td><td class="mut">${z ? roleLabel(z.role, null, LASTLOG ? LASTLOG.profile : fam).toLowerCase() + ' (−' + z.cost + ')' : '–'}</td></tr>`; }).join('')}</table></div></div></div>`;
+  return h;
+}
+
+// ---------- plan: formatie, opstelling, ploegtactiek ----------
+function roleSummary(r, x, fam, sub, R) {
+  const key = roleKey(x);
+  let title = roleLabel(x.role, x.goal, fam), s2 = '';
+  if (x.defend) { title = 'Bollentrui verdedigen'; s2 = 'anders ' + (x.role === 'grup' ? 'groupetto' : x.protect ? 'knecht van ' + esc(shortName(G.byId[x.protect].name)) : 'knecht'); }
+  else if (x.role === 'knecht') s2 = x.protect ? `${x.pos}e knecht van ${esc(shortName(G.byId[x.protect].name))}` : 'werkt voor niemand';
+  else if (x.role === 'grup' && fam !== 'TT') s2 = x.protect ? 'helpt ' + esc(shortName(G.byId[x.protect].name)) : 'spaart zich';
+  else if (ATK_ROLES.includes(x.role) && fam !== 'TT') {
+    const o = atkOptions(sub, x.role).find(y => y[0] === (x.atk || 'geen'));
+    s2 = o ? o[1] : '';
+    if (fam !== 'F') s2 += ` · reageert op ${(x.react || []).length}`;
+    if (x.role === 'kopman') { const ks = Object.values(R).filter(y => y.role === 'knecht' && y.protect === r.id).length; s2 = `${ks} knecht${ks === 1 ? '' : 'en'} · ` + s2; }
   }
-  const gl = t.gels - plan.gels.length;
-  const tpl = fam === 'TT' ? '<button class="sec" data-tpl="ttall">Iedereen voluit</button><button class="sec" data-tpl="ttgc">Alleen klassement en tijdrijders voluit</button>'
-    : `<button class="sec" data-tpl="sprint">Sprintdag</button><button class="sec" data-tpl="berg">Kopman beschermen</button><button class="sec" data-tpl="aanval">Aanvallen</button><button class="sec" data-tpl="sparen">Sparen</button>${PREV ? '<button class="sec" id="btnPrev">Zelfde als vorige rit</button>' : ''}`;
-  h += assistantHtml(up, fam);
-  h += `<div class="card"><h2>Jouw plan</h2><div class="row mb10"><span class="mut">Snel kiezen:</span>${tpl}</div><div class="grid"><div>${sum}</div><div>`;
-  h += `<div class="box box-gel">⚡ <b>Gelletjes: ${gl} van ${G.cfg.gel.perTeam}</b><div class="mut">Vink "gel" aan bij een renner: hij rijdt deze rit ${Math.round(G.cfg.gel.boost * 100)}% sterker. Ze moeten de hele ronde meegaan.</div></div>`;
-  const W = s.weather || {};
-  let day = '';
-  if (up.restBefore) day += `<div class="mb8"><b>Rustdag</b> <select id="rest">${Object.entries(REST_OPT).map(([k, v]) => `<option value="${k}"${(plan.rest || 'rust') === k ? ' selected' : ''}>${v[0]}</option>`).join('')}</select><div class="mut">${REST_OPT[plan.rest || 'rust'][1]}</div></div>`;
-  if (W.wind && fam !== 'TT') day += `<div class="mb8"><label><input type="checkbox" id="front"${plan.front ? ' checked' : ''}> <b>Vooraan rijden in de wind</b></label><div class="mut">Bij zijwind kan het peloton in waaiers breken. Vooraan zitten kost je knechten wat stamina, maar zo mis je de eerste groep bijna nooit. Wie achteraan zit, riskeert in de tweede groep te belanden en tijd te verliezen.</div></div>`;
-  if (fam === 'C') day += `<div class="mb8"><b>Banden</b> <select id="tyres">${[['normaal', 'Normaal'], ['veilig', 'Breed en veilig'], ['snel', 'Smal en snel']].map(([k, l]) => `<option value="${k}"${(plan.tyres || 'normaal') === k ? ' selected' : ''}>${l}</option>`).join('')}</select><div class="mut">${{ normaal: 'Gewone banden.', veilig: 'Veel minder lekke banden op de kasseien, maar iets trager.', snel: 'Iets sneller, maar meer kans op een lekke band.' }[plan.tyres || 'normaal']}</div></div>`;
-  if (day) h += `<div class="box">${day}</div>`;
+  return { key, title, sub: s2 };
+}
+function riderEditor(r, x, ctx) {
+  const { fam, sub, kops, grups } = ctx, key = roleKey(x);
+  let h = `<div class="rr-edit"><div><div class="sub-h">Rol</div><div class="rolegrid">` + roleOptions(fam).map(([k, l]) => `<button class="${key === k ? 'on' : ''}" data-setrole="${r.id}:${k}" style="--role:${ROLE_COL[k] || '#5d6068'}"><i></i>${l}</button>`).join('') + '</div></div>';
+  if (x.defend) h += `<div><div class="sub-h">Als er geen gevaar in de vlucht zit</div>${seg([['grup', 'Groupetto'], ['knecht', 'Knecht'], ...kops.map(k => ['k' + k.id, 'Knecht van ' + esc(shortName(k.name))])], x.role === 'grup' ? 'grup' : x.protect ? 'k' + x.protect : 'knecht', 'fallback', r.id)}</div>`;
+  else if (x.role === 'knecht') {
+    const pk = x.protect && G.byId[x.protect];
+    h += `<div><div class="sub-h">Werkt voor</div>${seg([['', 'Niemand'], ...kops.filter(k => k !== r).map(k => [k.id, esc(shortName(k.name)) + (k.realTeam && k.realTeam === r.realTeam ? ' 🤝' : '')])], x.protect || '', 'prot', r.id)}${pk && pk.realTeam === r.realTeam ? `<div class="chem-note mt6">🤝 Ploegchemie: helpt ${esc(pk.name)} ${Math.round(G.cfg.chem * 100)}% beter</div>` : ''}</div>`;
+  } else if (x.role === 'grup' && fam !== 'TT') {
+    h += `<div><div class="sub-h">Helpt in de groupetto</div>${seg([['', 'Niemand'], ...grups.filter(k => k !== r).map(k => [k.id, esc(shortName(k.name))])], x.protect || '', 'prot', r.id)}</div>`;
+  }
+  const atkO = ATK_ROLES.includes(x.role) ? atkOptions(sub, x.role) : [];
+  if (atkO.length) {
+    const av = x.atk || 'geen';
+    h += `<div><div class="sub-h">${x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : fam === 'F' ? 'Sprint' : 'Aanvallen'}</div>${seg(atkO, av, 'atk', r.id)}<div class="help">${ATK_HELP[av] || ''}</div></div>`;
+    if (fam !== 'F') h += `<div class="row between"><span>Reageert op <b>${(x.react || []).length}</b> renner${(x.react || []).length === 1 ? '' : 's'} uit zijn reactielijst</span><button class="sec sm" data-ropen="${r.id}"><span class="btn-label">Reactielijst <span class="arrow">→</span></span></button></div>`;
+  }
+  if (ROLE_HELP[key] && fam !== 'TT') h += `<div class="help m0">${ROLE_HELP[key]}</div>`;
+  return h + '</div>';
+}
+function riderRow(r, x, ctx) {
+  const { fam, sub, plan, gl, R, locked } = ctx;
+  if (r.out) return `<div class="rr rider-out"><div class="rr-head"><div class="rr-name"><b>${esc(r.name)}</b><span>${CATN[r.cat]} · ${r.out}</span></div></div></div>`;
+  const S = roleSummary(r, x, fam, sub, R), open = OPEN_RIDER === r.id && !locked, gel = plan.gels.includes(r.id);
+  const warn = r.stamina < 35 && fam !== 'F' ? '<div class="warnline">Crisisgevaar: te weinig stamina voor een zware dag</div>' : '';
+  return `<div class="rr${open && JUST_OPENED !== r.id ? ' open' : ''}" data-rr="${r.id}" style="--role:${ROLE_COL[S.key] || '#5d6068'}"><div class="rr-head" data-open="${r.id}">
+    <div class="rr-name"><b>${esc(r.name)}</b><span>${CATN[r.cat]}${r.realTeam ? ' · ' + esc(r.realTeam) : ''}</span>${warn}</div>
+    ${stamBar(r.stamina)}${miniStats(r, sub)}
+    <div class="rr-role"><div>${S.title}<small>${S.sub}</small></div><span class="caret">▾</span></div>
+    <button class="gelbtn${gel ? ' on' : ''}" data-gel="${r.id}" title="Gel: +${Math.round(G.cfg.gel.boost * 100)}% voor deze rit"${gl <= 0 && !gel ? ' disabled' : ''}>⚡</button>
+  </div><div class="rr-body"><div>${open ? riderEditor(r, x, ctx) : ''}</div></div></div>`;
+}
+function formationHtml(ctx) {
+  const { fam, alive, R } = ctx, nm = r => esc(shortName(r.name));
+  const grp = (f, label) => { const l = alive.filter(f); return l.length ? `<span><b>${label}</b>${l.map(nm).join(', ')}</span>` : ''; };
+  if (fam === 'TT') return `<div class="groups">${grp(r => R[r.id].role === 'kopman', 'Voluit') || '<span><b>Voluit</b>niemand</span>'}${grp(r => R[r.id].role !== 'kopman', 'Rustig')}</div>`;
+  let h = '<div class="formation">';
+  const kops = alive.filter(r => R[r.id].role === 'kopman');
+  kops.forEach(k => {
+    const ks = alive.filter(r => R[r.id].role === 'knecht' && R[r.id].protect === k.id).sort((a, b) => R[a.id].pos - R[b.id].pos);
+    h += `<div class="train"><div class="lead${ks.length ? '' : ' solo'}">${fam === 'F' ? 'Sprinter' : 'Kopman'} · ${esc(k.name)}</div>` + ks.map((r, i) => `<div class="car"><span class="n">${i + 1}</span>${nm(r)}${r.realTeam && r.realTeam === k.realTeam ? ' <span title="Ploegchemie">🤝</span>' : ''}<span class="mv"><button data-up="${r.id}" ${i ? '' : 'disabled'} title="Naar voren" aria-label="Naar voren">▲</button><button data-down="${r.id}" ${i < ks.length - 1 ? '' : 'disabled'} title="Naar achteren" aria-label="Naar achteren">▼</button></span></div>`).join('') + '</div>';
+  });
+  if (!kops.length) h += '<div class="mut">Geen kopman vandaag.</div>';
+  h += '<div class="groups">' + grp(r => R[r.id].role === 'shadow', 'Schaduwkopman') + grp(r => R[r.id].role === 'vrij', 'Vrijbuiter') + grp(r => R[r.id].role === 'vlucht', 'Vlucht') + grp(r => R[r.id].defend, 'Bollen verdedigen') + grp(r => R[r.id].role === 'beschermd', 'Beschermd') + grp(r => R[r.id].role === 'grup' && !R[r.id].defend, 'Groupetto') + grp(r => R[r.id].role === 'knecht' && !R[r.id].protect && !R[r.id].defend, 'Zonder kopman') + '</div>';
+  return h + '</div>';
+}
+function tacticsHtml(ctx) {
+  const { fam, up, plan, gl } = ctx, s = up.stage, W = s.weather || {};
+  const tpl = fam === 'TT' ? [['ttall', 'Iedereen voluit'], ['ttgc', 'Klassement en tijdrijders']] : [['sprint', 'Sprintdag'], ['berg', 'Kopman beschermen'], ['aanval', 'Aanvallen'], ['sparen', 'Sparen']];
+  let h = `<div class="card tactics"><h2>Ploegtactiek</h2>`;
+  h += `<div class="block"><div class="block-h"><b>Snel kiezen</b></div><div class="seg">${tpl.map(([k, l]) => `<button data-tpl="${k}">${l}</button>`).join('')}${PREV && fam !== 'TT' ? '<button id="btnPrev">Zoals vorige rit</button>' : ''}</div></div>`;
   if (fam !== 'TT') {
     const rp = plan.race || 'rustig';
-    h += `<div class="mb8"><b>Koersplan</b> <select id="race">${RACE_OPT(fam).map(([k, l]) => `<option value="${k}"${rp === k ? ' selected' : ''}>${l}</option>`).join('')}</select><div class="mut">${RACE_HELP[rp]}</div></div>`;
-    h += `<label><input type="checkbox" id="letwork"${plan.work === 'let' ? ' checked' : ''}> <b>Niet meewerken</b></label><div class="mut">${plan.work === 'let' ? 'Je ploeg rijdt niet achter de vlucht, ook als ze er belang bij heeft. Je knechten sparen veel stamina, maar misschien blijft de vlucht weg.' : 'Het spel beslist of je ploeg achter de vlucht rijdt: volgens wat er te winnen valt en wie er nog meer voor de rit gaat.'}</div>`;
+    h += `<div class="block"><div class="block-h"><b>Koersplan</b></div>${seg(RACE_OPT(fam).map(([k, l]) => [k, l, RACE_SHORT[k]]), rp, 'race', 0, 'block')}<div class="help">${RACE_HELP[rp]}</div></div>`;
+    h += `<div class="block"><label class="switch"><input type="checkbox" id="letwork"${plan.work === 'let' ? ' checked' : ''}><span class="knob"></span><span><b>Niet meewerken</b></span></label><div class="help">${plan.work === 'let' ? 'Je ploeg rijdt niet achter de vlucht, ook als ze er belang bij heeft. Je knechten sparen veel stamina, maar misschien blijft de vlucht weg.' : 'Het spel beslist of je ploeg achter de vlucht rijdt: volgens wat er te winnen valt en wie er nog meer voor de rit gaat.'}</div></div>`;
   }
-  h += '</div></div></div>';
-  // 3. de renners
-  const kops = alive.filter(r => R[r.id].role === 'kopman'), grups = alive.filter(r => R[r.id].role === 'grup');
-  h += '<div class="card"><h2>Renners</h2><div class="packs">';
-  t.riders.forEach(r => {
-    if (r.out) { h += `<div class="rider rider-out"><b>${esc(r.name)}</b><div class="mut">${CATN[r.cat]} · ${r.out}</div></div>`; return; }
-    const x = R[r.id], val = roleKey(x);
-    const roleSel = `<select class="w100" data-role="${r.id}">` + roleOptions(fam).map(([k, l]) => `<option value="${k}"${val === k ? ' selected' : ''}>${l}</option>`).join('') + '</select>';
-    let extra = '';
-    if (x.defend) extra = `<div class="mt6"><select class="w100" data-fallback="${r.id}"><option value="grup"${x.role === 'grup' ? ' selected' : ''}>anders: groupetto (sparen)</option><option value="knecht"${x.role === 'knecht' && !x.protect ? ' selected' : ''}>anders: knecht</option>` + kops.map(k => `<option value="k${k.id}"${x.role === 'knecht' && x.protect === k.id ? ' selected' : ''}>anders: knecht van ${esc(k.name)}</option>`).join('') + '</select></div>';
-    else if (x.role === 'knecht') { const pk = x.protect && G.byId[x.protect]; extra = `<div class="row mt6"><select class="grow" data-prot="${r.id}"><option value="">werkt voor niemand</option>` + kops.filter(k => k !== r).map(k => `<option value="${k.id}"${x.protect === k.id ? ' selected' : ''}>helpt ${esc(k.name)}${k.realTeam && k.realTeam === r.realTeam ? ' 🤝' : ''}</option>`).join('') + '</select></div>' + (pk && pk.realTeam === r.realTeam ? `<div class="chem-note">🤝 Ploegchemie: helpt ${esc(pk.name)} ${Math.round(G.cfg.chem * 100)}% beter</div>` : ''); }
-    else if (x.role === 'grup' && fam !== 'TT') extra = `<div class="mt6"><select class="w100" data-prot="${r.id}"><option value="">alleen</option>` + grups.filter(k => k !== r).map(k => `<option value="${k.id}"${x.protect === k.id ? ' selected' : ''}>helpt ${esc(k.name)}</option>`).join('') + '</select></div>';
-    const atkO = ATK_ROLES.includes(x.role) ? atkOptions(s.type, x.role) : [];
-    if (atkO.length) { const av = x.atk || 'geen'; extra += `<div class="mt6"><span class="mut">${x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen:' : 'Aanvallen:'}</span> <select class="w100" data-atk="${r.id}">${atkO.map(([k, l]) => `<option value="${k}"${av === k ? ' selected' : ''}>${l}</option>`).join('')}</select><div class="mut">${ATK_HELP[av] || ''}</div></div>`; if (fam !== 'F') extra += reactHtml(r, x); }
-    const warn = r.stamina < 35 && fam !== 'F' ? '<div class="warn">⚠ Crisisgevaar: te weinig stamina voor een zware dag</div>' : '';
-    h += `<div class="rider nocursor"><div class="row between"><b>${esc(r.name)}</b><label class="mut" title="+${Math.round(G.cfg.gel.boost * 100)}% voor deze rit"><input type="checkbox" data-gel="${r.id}"${plan.gels.includes(r.id) ? ' checked' : ''}${gl <= 0 && !plan.gels.includes(r.id) ? ' disabled' : ''}> gel</label></div><div class="mut">${CATN[r.cat]} · sterk in ${strongIn(r)}</div>${miniStats(r, s.type)}<div class="my6">${stamBar(r.stamina)}</div>${warn}${roleSel}${extra}<div class="mut mt4">${ROLE_HELP[val] && fam !== 'TT' ? ROLE_HELP[val] : ''}</div></div>`;
+  if (up.restBefore) h += `<div class="block"><div class="block-h"><b>Rustdag</b></div>${seg(Object.entries(REST_OPT).map(([k, v]) => [k, v[0]]), plan.rest || 'rust', 'rest', 0)}<div class="help">${REST_OPT[plan.rest || 'rust'][1]}</div></div>`;
+  if (W.wind && fam !== 'TT') h += `<div class="block"><label class="switch"><input type="checkbox" id="front"${plan.front ? ' checked' : ''}><span class="knob"></span><span><b>Vooraan rijden in de wind</b></span></label><div class="help">Bij zijwind kan het peloton in waaiers breken. Vooraan zitten kost je knechten wat stamina, maar zo mis je de eerste groep bijna nooit.</div></div>`;
+  if (fam === 'C') { const ty = plan.tyres || 'normaal'; h += `<div class="block"><div class="block-h"><b>Banden</b></div>${seg([['normaal', 'Normaal'], ['veilig', 'Breed en veilig'], ['snel', 'Smal en snel']], ty, 'tyres', 0)}<div class="help">${{ normaal: 'Gewone banden.', veilig: 'Veel minder lekke banden op de kasseien, maar iets trager.', snel: 'Iets sneller, maar meer kans op een lekke band.' }[ty]}</div></div>`; }
+  const per = G.cfg.gel.perTeam;
+  h += `<div class="block"><div class="block-h"><b>Gelletjes</b><span class="mut">${gl} van ${per} over</span></div><div class="gels">${Array.from({ length: per }, (_, i) => `<i class="${i < gl ? '' : 'used'}"></i>`).join('')}</div><div class="help">Tik op ⚡ bij een renner: hij rijdt deze rit ${Math.round(G.cfg.gel.boost * 100)}% sterker. Ze moeten de hele ronde meegaan.</div></div>`;
+  return h + '</div>';
+}
+function planHtml(up) {
+  const s = up.stage, fam = FAM[s.type], t = me(), plan = normalize(defaultPlan()), R = plan.roles, locked = isLocked();
+  const alive = t.riders.filter(r => !r.out);
+  const ctx = { fam, sub: s.type, up, plan, R, alive, locked, gl: t.gels - plan.gels.length, kops: alive.filter(r => R[r.id].role === 'kopman'), grups: alive.filter(r => R[r.id].role === 'grup') };
+  let h = `<div class="plan${locked ? ' locked' : ''}"><div class="plan-main">`;
+  if (locked) h += `<div class="locked-note"><span class="waitdot c-grn"></span><div><b>Je plan is ingediend.</b> Toch nog iets veranderen? Tik bovenaan op <b>Wijzigen</b>. Dat kan zolang de rit niet vertrokken is.</div></div>`;
+  h += `<div class="card"><h2>Formatie</h2>${formationHtml(ctx)}</div>`;
+  h += `<div class="row between mb8"><span class="sub-h m0">Opstelling</span><span class="mut">Tik op een renner om zijn rol te kiezen</span></div><div class="roster">${t.riders.map(r => riderRow(r, R[r.id] || {}, ctx)).join('')}</div>`;
+  h += `</div><div class="plan-side">${assistantCard(up, fam)}${tacticsHtml(ctx)}</div></div>`;
+  return h;
+}
+
+// ---------- reactielijst in een venster ----------
+function reactSheetHtml(r, x) {
+  const n = (x.react || []).length, rf = x.rf;
+  const box = (k, label, unit) => `<label><input type="checkbox" data-rfon="${r.id}:${k}"${rf[k][0] ? ' checked' : ''}> ${label} binnen <input type="number" min="0" data-rfv="${r.id}:${k}" value="${rf[k][1]}"> ${unit}</label>`;
+  const others = G.teams.flatMap(t => t.idx === G.human ? [] : t.riders.filter(o => !o.out));
+  const lead = Math.min(...G.teams.flatMap(t => t.riders.filter(o => !o.out)).map(o => o.gcTime));
+  const sorters = { gc: (a, b) => a.gcTime - b.gcTime, green: (a, b) => b.green - a.green, kom: (a, b) => b.kom - a.kom, wins: (a, b) => b.stageWins - a.stageWins || a.gcTime - b.gcTime };
+  const sel = new Set(x.react || []);
+  const list = others.slice().sort((a, b) => (sel.has(b.id) - sel.has(a.id)) || sorters[REACT_SORT](a, b));
+  return `<div class="sheet-bg" id="sheetBg"><div class="sheet" role="dialog" aria-label="Reactielijst"><div class="sheet-h"><div><div class="eyebrow">Reactielijst</div><h2 class="m0">${esc(r.name)} <span class="mut">reageert op ${n}</span></h2></div><button class="sec icon" id="sheetClose" aria-label="Sluiten">✕</button></div>
+    <div class="sheet-b"><div class="mut mb8">Filters vullen de lijst; daarna kan je zelf aan- of uitvinken. Wie op de lijst staat en aanvalt, wordt gevolgd.</div><div class="filters">${box('gc', 'Klassementsman (top 15)', 'min')}${box('green', 'Groen', 'ptn')}${box('kom', 'Bollen', 'ptn')}</div>
+    <div class="row between mb8"><button class="sec sm" data-rfapply="${r.id}">Filters toepassen</button><div class="row"><span class="mut">Sorteer</span>${seg([['gc', 'Geel'], ['green', 'Groen'], ['kom', 'Bollen'], ['wins', 'Ritzeges']], REACT_SORT, 'rsort', r.id)}<button class="ghost sm" data-rclear="${r.id}">Niemand</button></div></div>
+    <div class="scroll"><table><tr><th></th><th>Renner</th><th>Ploeg</th><th class="n">Geel</th><th class="n">Groen</th><th class="n">Bol</th><th class="n">Rit</th></tr>` + list.map(o => `<tr class="pointer" data-rrow="${r.id}:${o.id}"><td><input type="checkbox" data-rpick="${r.id}:${o.id}"${sel.has(o.id) ? ' checked' : ''}></td><td><b>${esc(o.name)}</b></td><td class="mut">${teamTag(o.teamIdx)}</td><td class="n">${o.gcTime - lead > 0 ? '+' + fmtT(o.gcTime - lead) : '–'}</td><td class="n">${o.green || ''}</td><td class="n">${o.kom || ''}</td><td class="n">${o.stageWins || ''}</td></tr>`).join('') + `</table></div></div>
+    <div class="sheet-f"><button id="sheetDone"><span class="btn-label">Klaar</span></button></div></div></div>`;
+}
+function renderSheet() {
+  let host = $('sheetHost');
+  const x = OPEN_REACT && PLAN && PLAN.roles[OPEN_REACT];
+  if (!x || TAB !== 'plan' || !ATK_ROLES.includes(x.role)) { if (host) host.remove(); OPEN_REACT = null; document.body.style.overflow = ''; return; }
+  const keep = host && host.querySelector('.sheet-b') ? host.querySelector('.sheet-b').scrollTop : 0;
+  if (!host) { host = document.createElement('div'); host.id = 'sheetHost'; document.body.appendChild(host); }
+  host.innerHTML = reactSheetHtml(G.byId[OPEN_REACT], x);
+  if (keep) { host.querySelector('.sheet-b').scrollTop = keep; host.querySelector('.sheet').style.animation = 'none'; host.querySelector('.sheet-bg').style.animation = 'none'; }
+  document.body.style.overflow = 'hidden';
+  const R = PLAN.roles, rk = v => v.split(':');
+  const again = () => { renderSheet(); if (typeof planChanged === 'function') planChanged(); };
+  const close = () => { OPEN_REACT = null; renderSheet(); rerender(); };
+  $('sheetClose').onclick = close; $('sheetDone').onclick = close;
+  $('sheetBg').onclick = e => { if (e.target.id === 'sheetBg') close(); };
+  host.querySelectorAll('[data-rfon]').forEach(el => el.onchange = () => { const [id, k] = rk(el.dataset.rfon); R[id].rf[k][0] = el.checked; });
+  host.querySelectorAll('[data-rfv]').forEach(el => el.onchange = () => { const [id, k] = rk(el.dataset.rfv); R[id].rf[k][1] = Math.max(0, +el.value || 0); });
+  host.querySelectorAll('[data-rfapply]').forEach(el => el.onclick = () => { applyRF(+el.dataset.rfapply, R[el.dataset.rfapply]); again(); });
+  host.querySelectorAll('[data-rsort]').forEach(el => el.onclick = () => { REACT_SORT = el.dataset.v; renderSheet(); });
+  host.querySelectorAll('[data-rclear]').forEach(el => el.onclick = () => { R[el.dataset.rclear].react = []; again(); });
+  host.querySelectorAll('[data-rrow]').forEach(tr => tr.onclick = e => {
+    const [id, o] = rk(tr.dataset.rrow).map(Number), x = R[id], cb = tr.querySelector('input');
+    if (e.target !== cb) cb.checked = !cb.checked;
+    x.react = cb.checked ? (x.react || []).filter(z => z !== o).concat(o) : (x.react || []).filter(z => z !== o);
+    host.querySelector('.sheet-h .mut').textContent = 'reageert op ' + x.react.length;
+    if (typeof planChanged === 'function') planChanged();
   });
-  h += '</div></div>';
-  if (OPEN_REACT && R[OPEN_REACT] && ATK_ROLES.includes(R[OPEN_REACT].role) && fam !== 'F' && fam !== 'TT') h += reactHtml(G.byId[OPEN_REACT], R[OPEN_REACT], true);
-  const tabs = [['info', 'Koersinfo'], ['pred', 'Voorspelling'], ['plan', 'Plan'], ['stand', 'Klassementen']];
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && OPEN_REACT) { OPEN_REACT = null; renderSheet(); rerender(); } });
+
+// ---------- het rit-scherm: tabs ----------
+function renderStagePlan() {
+  const up = upcomingStage(G); const s = up.stage;
+  if (TAB === 'res' && !LASTLOG) TAB = 'plan';
+  const tabs = [['info', 'Rit'], ['pred', 'Voorspelling'], ['plan', 'Plan'], ['stand', 'Klassementen']];
   if (LASTLOG) tabs.unshift(['res', 'Uitslagen']);
   stopLive();
   if (LASTLOG && RES_FOR !== LASTLOG.no) { RES_FOR = LASTLOG.no; RES_STAGE = null; }
@@ -374,52 +534,54 @@ function renderStagePlan() {
   const liveNow = TAB === 'res' && LASTLOG && shownLog === LASTLOG && !liveSeen(LASTLOG);
   const ridden = G.stages.filter(x => !x.rest);
   const resPick = `<select id="resPick">${ridden.slice().reverse().map(x => `<option value="${x.no}"${x === shownLog ? ' selected' : ''}>Rit ${x.no} · ${SUB_NAME[x.sub]}</option>`).join('')}</select>`;
-  const body = { res: LASTLOG ? (liveNow ? liveHtml(LASTLOG) : `<div class="row mb8"><span class="mut">Uitslag van</span>${resPick}${shownLog === LASTLOG ? '<button class="sec" id="liveAgain"><span>▶ Bekijk de rit opnieuw live</span></button>' : ''}</div>` + stageResultHtml(shownLog)) : '', info, pred: predictionHtml(up), plan: h, stand: standingsHtml() }[TAB];
-  $('app').innerHTML = statusBarHtml(up) + `<div class="tabs">${tabs.map(([k, l]) => `<button class="tab${TAB === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>` + body;
-  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { TAB = b.dataset.tab; renderStagePlan(); window.scrollTo(0, 0); });
-  { const tb = document.querySelector('.tabs'), on = document.querySelector('.tab.on'); if (tb && on) tb.scrollLeft = on.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2; } // actieve tab in beeld op gsm
-  bindPlan();
+  let body = '';
+  if (TAB === 'res') body = liveNow ? liveHtml(LASTLOG) : `<div class="row mb12"><span class="mut">Uitslag van</span>${resPick}${shownLog === LASTLOG ? '<button class="sec sm" id="liveAgain"><span class="btn-label">▶ Rit opnieuw bekijken</span></button>' : ''}</div>` + stageResultHtml(shownLog);
+  else if (TAB === 'info') body = stageInfoHtml(up);
+  else if (TAB === 'pred') body = predictionHtml(up);
+  else if (TAB === 'stand') body = standingsHtml();
+  else body = planHtml(up);
+  const tabChanged = LASTTAB !== TAB; LASTTAB = TAB;
+  paint(statusBarHtml(up) + `<nav class="tabs">${tabs.map(([k, l]) => `<button class="tab${TAB === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</nav><div class="${tabChanged ? 'tabpane' : ''}">${body}</div>`, 'tour' + up.no);
+  qa('[data-tab]').forEach(b => b.onclick = () => { TAB = b.dataset.tab; OPEN_REACT = null; renderStagePlan(); window.scrollTo(0, 0); });
+  { const tb = document.querySelector('.tabs'), on = document.querySelector('.tab.on'); if (tb && on) tb.scrollLeft = on.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2; }
+  bindStatusBar();
+  if (TAB === 'plan') bindPlan();
+  renderSheet();
+  if (JUST_OPENED) { const el = document.querySelector(`[data-rr="${JUST_OPENED}"]`); JUST_OPENED = null; if (el) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('open'))); }
   if (liveNow) runLive(LASTLOG, () => { markLiveSeen(LASTLOG); if (TAB === 'res') renderStagePlan(); });
   if ($('resPick')) $('resPick').onchange = e => { RES_STAGE = +e.target.value; RES_SORT = 'pos'; renderStagePlan(); };
   if ($('liveAgain')) $('liveAgain').onclick = () => { delete LIVE.seen[liveKey(LASTLOG)]; try { localStorage.removeItem('wm-live-' + liveKey(LASTLOG)); } catch (e) { } renderStagePlan(); };
 }
 function bindPlan() {
-  const plan = PLAN, R = plan.roles;
-  const redraw = () => { normalize(plan); renderStagePlan(); };
-  document.querySelectorAll('[data-role]').forEach(el => el.onchange = () => {
-    const id = +el.dataset.role, [role, goal] = el.value.split(':');
-    const old = R[id] || {}; R[id] = role === 'defend' ? { role: 'grup', defend: goal, protect: null, pos: 0 } : { role, goal: goal || null, protect: null, pos: 0, atk: old.atk, rf: old.rf, react: old.react }; redraw();
+  const plan = PLAN, R = plan.roles, locked = isLocked();
+  if (locked) return;
+  const changed = () => { rerender(); if (typeof planChanged === 'function') planChanged(); };
+  const redraw = () => { normalize(PLAN); changed(); };
+  const val = el => el.dataset.v;
+  qa('[data-open]').forEach(el => el.onclick = e => { if (e.target.closest('.gelbtn')) return; const id = +el.dataset.open; OPEN_RIDER = OPEN_RIDER === id ? null : id; JUST_OPENED = OPEN_RIDER; rerender(); });
+  qa('[data-setrole]').forEach(el => el.onclick = () => {
+    const v = el.dataset.setrole, i = v.indexOf(':'), id = +v.slice(0, i), [role, goal] = v.slice(i + 1).split(':');
+    const old = R[id] || {};
+    R[id] = role === 'defend' ? { role: 'grup', defend: goal, protect: null, pos: 0 } : { role, goal: goal || null, protect: null, pos: 0, atk: old.atk, rf: old.rf, react: old.react };
+    redraw();
   });
-  document.querySelectorAll('[data-fallback]').forEach(el => el.onchange = () => { const x = R[+el.dataset.fallback], v = el.value; if (v === 'grup') { x.role = 'grup'; x.protect = null; } else { x.role = 'knecht'; x.protect = v[0] === 'k' ? +v.slice(1) : null; x.pos = 99; } redraw(); });
-  document.querySelectorAll('[data-prot]').forEach(el => el.onchange = () => { const x = R[+el.dataset.prot]; x.protect = el.value ? +el.value : null; x.pos = 99; redraw(); });
+  qa('[data-fallback]').forEach(el => el.onclick = () => { const x = R[+el.dataset.fallback], v = val(el); if (v === 'grup') { x.role = 'grup'; x.protect = null; } else { x.role = 'knecht'; x.protect = v[0] === 'k' ? +v.slice(1) : null; x.pos = 99; } redraw(); });
+  qa('[data-prot]').forEach(el => el.onclick = () => { const x = R[+el.dataset.prot]; x.protect = val(el) ? +val(el) : null; x.pos = 99; redraw(); });
   const move = (id, d) => { const x = R[id]; const list = Object.values(R).filter(y => y.role === 'knecht' && y.protect === x.protect).sort((a, b) => a.pos - b.pos); const i = list.indexOf(x), j = i + d; if (j < 0 || j >= list.length) return; [list[i].pos, list[j].pos] = [list[j].pos, list[i].pos]; redraw(); };
-  document.querySelectorAll('[data-up]').forEach(b => b.onclick = () => move(+b.dataset.up, -1));
-  document.querySelectorAll('[data-down]').forEach(b => b.onclick = () => move(+b.dataset.down, 1));
-  document.querySelectorAll('[data-gel]').forEach(el => el.onchange = () => { const id = +el.dataset.gel; plan.gels = el.checked ? plan.gels.concat(id) : plan.gels.filter(x => x !== id); renderStagePlan(); });
-  const keepY = f => { const y = window.scrollY; f(); renderStagePlan(); window.scrollTo(0, y); };
-  document.querySelectorAll('[data-atk]').forEach(el => el.onchange = () => keepY(() => R[+el.dataset.atk].atk = el.value));
-  document.querySelectorAll('[data-ropen]').forEach(el => el.onclick = () => { const id = +el.dataset.ropen; OPEN_REACT = OPEN_REACT === id ? null : id; renderStagePlan(); const c = $('reactCard'); if (c) c.scrollIntoView(); });
-  const rk = v => v.split(':');
-  document.querySelectorAll('[data-rfon]').forEach(el => el.onchange = () => { const [id, k] = rk(el.dataset.rfon); R[id].rf[k][0] = el.checked; });
-  document.querySelectorAll('[data-rfv]').forEach(el => el.onchange = () => { const [id, k] = rk(el.dataset.rfv); R[id].rf[k][1] = Math.max(0, +el.value || 0); });
-  document.querySelectorAll('[data-rfapply]').forEach(el => el.onclick = () => keepY(() => applyRF(+el.dataset.rfapply, R[el.dataset.rfapply])));
-  document.querySelectorAll('[data-rsort]').forEach(el => el.onchange = () => keepY(() => REACT_SORT = el.value));
-  document.querySelectorAll('[data-rclear]').forEach(el => el.onclick = () => keepY(() => R[el.dataset.rclear].react = []));
-  document.querySelectorAll('[data-rpick]').forEach(el => el.onchange = () => { const [id, o] = rk(el.dataset.rpick).map(Number); const x = R[id]; x.react = el.checked ? (x.react || []).concat(o) : (x.react || []).filter(z => z !== o); keepY(() => 0); });
-  if ($('race')) $('race').onchange = e => keepY(() => plan.race = e.target.value);
-  if ($('letwork')) $('letwork').onchange = e => keepY(() => plan.work = e.target.checked ? 'let' : 'auto');
-  if ($('rest')) $('rest').onchange = e => { plan.rest = e.target.value; renderStagePlan(); };
-  if ($('front')) $('front').onchange = e => { plan.front = e.target.checked; renderStagePlan(); };
-  if ($('tyres')) $('tyres').onchange = e => { plan.tyres = e.target.value; renderStagePlan(); };
-  document.querySelectorAll('[data-tpl]').forEach(b => b.onclick = () => { PLAN = template(b.dataset.tpl); renderStagePlan(); });
-  if ($('btnPrev')) $('btnPrev').onclick = () => { PLAN = normalize({ roles: JSON.parse(JSON.stringify(PREV.roles)), gels: [], work: PREV.work, ...dayKeep() }); renderStagePlan(); };
-  $('btnSave').onclick = () => submitPlan(false);
-  $('btnReady').onclick = () => submitPlan(true);
-  tickClock();
-
+  qa('[data-up]').forEach(b => b.onclick = () => move(+b.dataset.up, -1));
+  qa('[data-down]').forEach(b => b.onclick = () => move(+b.dataset.down, 1));
+  qa('[data-gel]').forEach(el => el.onclick = e => { e.stopPropagation(); const id = +el.dataset.gel; plan.gels = plan.gels.includes(id) ? plan.gels.filter(x => x !== id) : plan.gels.concat(id); changed(); });
+  qa('[data-atk]').forEach(el => el.onclick = () => { R[+el.dataset.atk].atk = val(el); changed(); });
+  qa('[data-ropen]').forEach(el => el.onclick = () => { OPEN_REACT = +el.dataset.ropen; renderSheet(); });
+  qa('[data-race]').forEach(el => el.onclick = () => { plan.race = val(el); changed(); });
+  qa('[data-rest]').forEach(el => el.onclick = () => { plan.rest = val(el); changed(); });
+  qa('[data-tyres]').forEach(el => el.onclick = () => { plan.tyres = val(el); changed(); });
+  if ($('letwork')) $('letwork').onchange = e => { plan.work = e.target.checked ? 'let' : 'auto'; changed(); };
+  if ($('front')) $('front').onchange = e => { plan.front = e.target.checked; changed(); };
+  qa('[data-tpl]').forEach(b => b.onclick = () => { PLAN = template(b.dataset.tpl); changed(); if (typeof toast === 'function') toast(b.dataset.tpl === 'ai' ? 'Voorstel van je assistent overgenomen' : 'Opstelling aangepast'); });
+  if ($('btnPrev')) $('btnPrev').onclick = () => { PLAN = normalize({ roles: JSON.parse(JSON.stringify(PREV.roles)), gels: [], work: PREV.work, ...dayKeep() }); changed(); };
 }
 
-// ---------- de rit live volgen: de uitslag wordt eerst als koers afgespeeld ----------
 let LIVE = { timer: null, seen: {} };
 const liveKey = s => (typeof ONLINE !== 'undefined' && ONLINE.compId ? ONLINE.compId : 'local' + (G.cfg && G.course ? G.course.length : '')) + ':' + s.no;
 function liveSeen(s) { try { return LIVE.seen[liveKey(s)] || localStorage.getItem('wm-live-' + liveKey(s)) === '1'; } catch (e) { return LIVE.seen[liveKey(s)]; } }
@@ -452,142 +614,184 @@ function liveTimeline(s) {
   if (s.profile !== 'TT') ev.push({ p: 0.0, html: `Het startschot is gegeven: ${km} km te gaan.` });
   return ev.sort((a, b) => a.p - b.p);
 }
+
+// ---------- de rit live: afgespeeld als een tv-uitzending ----------
+function liveIcon(t) {
+  if (/Tussensprint/.test(t)) return ['S', 'spr'];
+  if (/Bergprijs/.test(t)) return ['▲', 'kom'];
+  if (/won de rit|is de snelste/.test(t)) return ['1', 'win'];
+  if (/neemt de leiding/.test(t)) return ['★', 'gc'];
+  if (/Pech|viel uit|valpartij|lek/.test(t)) return ['!', 'bad'];
+  if (/waaiers|wind/.test(t)) return ['≋', ''];
+  if (/ontsnapten|reed alleen weg|sprong mee|vlucht/.test(t)) return ['»', ''];
+  if (/achter de vlucht|onder controle|werk|kopwerk/.test(t)) return ['≡', ''];
+  if (/viel aan|aanval|sprint/.test(t)) return ['↗', ''];
+  if (/richttijd|hot seat|evenaart/.test(t)) return ['⏱', ''];
+  return ['•', ''];
+}
 function liveHtml(s) {
-  const prof = (s.detail && s.detail.profile) || [];
-  const fam = s.profile;
-  return `<div class="card live"><div class="row between"><h2 class="m0">Etappe ${s.no} live · ${SUB_NAME[s.sub]}</h2><div class="row"><button class="sec" id="liveFast"><span>Sneller</span></button><button class="sec" id="liveSkip"><span>Naar de uitslag</span></button></div></div>
-    <div class="liveprof">${prof.length ? profileSvg(prof, fam, 1000, 90) : ''}<div class="livemark" id="liveMark"></div></div>
-    <div class="row" style="justify-content:space-between;margin:6px 0"><span class="livekm" id="liveKm"></span><span class="livegap" id="liveGap"></span></div>
+  const st = s.detail || { profile: [], km: 180, type: s.sub };
+  const isTT = s.profile === 'TT';
+  const groups = isTT ? '' : `<div class="grp vl hide" id="grpVl"><span>Kop</span><i></i></div><div class="grp pel" id="grpPel" style="left:0"><span>Peloton</span><i></i></div>`;
+  return `<div class="card live"><div class="live-top"><div class="row"><span class="onair">Live</span><span class="live-stage">Etappe ${s.no} · ${SUB_NAME[s.sub]}</span><span class="mut">${st.km || ''} km</span></div><div class="row"><button class="sec sm" id="liveFast"><span class="btn-label">Sneller ›</span></button><button class="sec sm" id="liveSkip"><span class="btn-label">Naar de uitslag <span class="arrow">→</span></span></button></div></div>
+    <div class="liveprof">${st.profile && st.profile.length ? profileTv(st, { h: 150, extra: groups }) : ''}</div>
+    <div class="live-hud"><div class="livekm" id="liveKm"></div><div class="hud-mid mut" id="liveMid"></div><div class="livegap" id="liveGap"></div></div>
+    <div class="lowerthird" id="liveLt"></div><div id="livePodium"></div>
     <div class="livefeed" id="liveFeed"></div></div>`;
+}
+function podiumHtml(ids, gapOf) {
+  const order = [1, 0, 2].filter(i => ids[i] != null);
+  return `<div class="podium">${order.map(i => { const r = G.byId[ids[i]], t = G.teams[r.teamIdx]; return `<div class="step p${i + 1}">${jerseySvg(t.color || '#64748b', t.color2 || '#fff', 'kit big')}<b>${esc(r.name)}</b><small>${esc(t.name)}${i && gapOf ? ' · ' + gapOf(ids[i]) : ''}</small><div class="block2">${i + 1}</div></div>`; }).join('')}</div>`;
 }
 function runLive(s, onDone) {
   stopLive();
-  const km = (s.detail && s.detail.km) || 180, F = s.full || [], isTT = s.profile === 'TT';
+  const st = s.detail || {}, km = st.km || 180, F = s.full || [], isTT = s.profile === 'TT';
   const ev = isTT ? [] : liveTimeline(s);
   // tijdrit: de laatste tien komen een voor een binnen, de hot seat wisselt
-  if (isTT) { const top = F.slice(0, 10).reverse(); top.forEach((x, i) => ev.push({ p: 0.1 + 0.85 * i / Math.max(1, top.length - 1), html: `⏱ ${esc(G.byId[x.id].name)} komt binnen${x.gap ? ' op ' + fmtT(x.gap) : ' met de beste tijd!'}`, me: G.byId[x.id].teamIdx === G.human, fin: !x.gap })); }
+  if (isTT) {
+    const top = F.slice(0, 10).reverse(), nm = id => esc(G.byId[id].name);
+    top.forEach((x, i) => {
+      const prev = top[i - 1], d = prev ? Math.round(prev.gap - x.gap) : 0, last = i === top.length - 1;
+      const html = !prev ? `${nm(x.id)} zet de eerste richttijd neer` : last ? `${nm(x.id)} is de snelste: ${F[1] ? fmtT(F[1].gap) + ' sneller dan ' + nm(F[1].id) : 'niemand komt in de buurt'}` : d > 0 ? `${nm(x.id)} is ${d} s sneller dan ${nm(prev.id)} en neemt de hot seat over` : `${nm(x.id)} evenaart de tijd van ${nm(prev.id)}`;
+      ev.push({ p: 0.1 + 0.85 * i / Math.max(1, top.length - 1), html, me: G.byId[x.id].teamIdx === G.human, fin: last, id: x.id });
+    });
+  }
   // voorsprong van de vlucht: groeit, en zakt naar nul waar ze wordt ingelopen
   const vl = !isTT && s.vlucht && s.vlucht.length, won = s.vluchtWon;
   const firstPel = won ? F.find(x => !(s.vlucht || []).includes(x.id)) : null, endGap = firstPel ? firstPel.gap : 0;
   const maxGap = vl ? Math.max(endGap + 90, won ? 360 : 240) : 0;
   const gapAt = p => !vl ? null : p < 0.4 ? maxGap * Math.min(1, p / 0.35) : won ? maxGap + (endGap - maxGap) * (p - 0.4) / 0.6 : Math.max(0, maxGap * (1 - (p - 0.4) / 0.46));
-  let p = 0, shown = 0, speed = 1;
+  // volgende punt van betekenis op het parcours
+  const marks = [];
+  (st.climbKm || []).forEach((k, i) => marks.push([k, (st.climbs[i] === 'HC' ? 'Beklimming buiten categorie' : 'Beklimming cat. ' + st.climbs[i])]));
+  if (st.sprintKm && !isTT) marks.push([st.sprintKm, 'Tussensprint']);
+  marks.sort((a, b) => a[0] - b[0]);
+  let p = 0, shown = 0, speed = 1, ended = false, best = null;
   const total = isTT ? 14000 : 26000, step = 120;
-  const feed = $('liveFeed'), mark = $('liveMark');
+  const feed = $('liveFeed'), lt = $('liveLt');
+  const showLt = e => {
+    if (!lt) return;
+    const [ic, kind] = liveIcon(e.html);
+    lt.querySelectorAll('.lt').forEach(o => { o.classList.add('out'); setTimeout(() => o.remove(), 400); });
+    const d = document.createElement('div');
+    d.className = 'lt' + (e.me ? ' me' : '') + (e.fin ? ' fin' : '') + (kind ? ' k-' + kind : '');
+    d.innerHTML = `<span class="ic">${ic}</span><span class="tx">${e.html}</span>`;
+    lt.appendChild(d);
+  };
+  const finish = () => {
+    if (ended) return; ended = true;
+    const pod = $('livePodium');
+    if (pod && F.length) pod.innerHTML = podiumHtml(F.slice(0, 3).map(x => x.id), id => { const x = F.find(y => y.id === id); return x && x.gap ? '+' + fmtT(x.gap) : 'z.t.'; });
+    if ($('liveSkip')) $('liveSkip').innerHTML = '<span class="btn-label">Volledige uitslag <span class="arrow">→</span></span>';
+    LIVE.doneT = setTimeout(() => { if ($('livePodium')) onDone(); }, 7000);
+  };
   const tick = () => {
     p = Math.min(1.02, p + step / total * speed);
-    const pp = Math.min(1, p);
-    if (mark) mark.style.left = (pp * 100) + '%';
-    if ($('liveKm')) $('liveKm').textContent = isTT ? 'Tijdrit' : pp >= 1 ? 'Finish!' : `Nog ${Math.max(0, Math.round(km * (1 - pp)))} km`;
+    const pp = Math.min(1, p), left = Math.max(0, km * (1 - pp));
+    const pel = $('grpPel'), vg = $('grpVl');
+    if (pel) { pel.style.left = (pp * 100) + '%'; pel.classList.toggle('end', pp > 0.93); }
     const g = gapAt(pp);
-    if ($('liveGap')) $('liveGap').textContent = g == null ? '' : g < 5 && pp > 0.5 ? 'Vlucht ingelopen' : `Voorsprong vlucht: ${fmtT(g)}`;
+    if (vg) {
+      const on = g != null && (g >= 5 || pp < 0.5) && pp > 0.04;
+      vg.classList.toggle('hide', !on);
+      if (on) { const x = Math.min(1, pp + g / 3600 * 42 * 3 / km); vg.style.left = (x * 100) + '%'; vg.classList.toggle('end', x > 0.93); } // het gat wat uitvergroot, zoals op tv
+    }
+    if ($('liveKm')) $('liveKm').innerHTML = isTT ? `<small>Tijdrit</small>${best ? 'Hot seat' : 'Start'}` : pp >= 1 ? '<small>Etappe</small>Finish' : left < 1 ? `<small>Laatste kilometer</small>1 km<span class="flamme"></span>` : `<small>Nog te rijden</small>${Math.round(left)} km`;
+    if ($('liveMid')) {
+      if (isTT) $('liveMid').innerHTML = best ? `Beste tijd: <b>${esc(G.byId[best].name)}</b>` : 'De renners vertrekken een voor een.';
+      else { const nx = marks.find(m => m[0] > km * pp); $('liveMid').innerHTML = pp >= 1 ? '' : nx ? `Volgende: <b>${nx[1]}</b> op km ${nx[0]}` : `Finale · ${esc(st.finish || 'aankomst')}`; }
+    }
+    if ($('liveGap')) $('liveGap').innerHTML = g == null ? '' : g < 5 && pp > 0.5 ? '<span>Vlucht</span><b>ingelopen</b>' : `<span>Kop · ${s.vlucht.length}</span><b>${fmtT(g)}</b>`;
     while (shown < ev.length && ev[shown].p <= p) {
       const e = ev[shown++], d = document.createElement('div');
+      if (e.id) best = e.id; // van de tiende naar de snelste: wie binnenkomt, neemt de hot seat over
       d.className = 'liveev' + (e.me ? ' me' : '') + (e.fin ? ' fin' : '');
-      d.innerHTML = `<span class="livekm2">${isTT ? '' : e.p >= 1 ? 'finish' : 'km ' + Math.round(km * Math.min(1, e.p))}</span>${e.me ? '▸ ' : ''}${e.html}`;
+      d.innerHTML = `<span class="livekm2">${isTT ? '' : e.p >= 1 ? 'finish' : 'km ' + Math.round(km * Math.min(1, e.p))}</span><span>${e.html}</span>`;
       feed && feed.prepend(d);
+      showLt(e);
     }
-    if (p >= 1.02 && shown >= ev.length) { stopLive(); setTimeout(onDone, 1800); }
+    if (p >= 1.02 && shown >= ev.length) { stopLive(); finish(); }
   };
   LIVE.timer = setInterval(tick, step);
-  if ($('liveFast')) $('liveFast').onclick = () => { speed = speed === 1 ? 4 : 1; $('liveFast').innerHTML = `<span>${speed === 1 ? 'Sneller' : 'Normaal'}</span>`; };
+  tick();
+  if ($('liveFast')) $('liveFast').onclick = () => { speed = speed === 1 ? 4 : 1; $('liveFast').innerHTML = `<span class="btn-label">${speed === 1 ? 'Sneller ›' : 'Normaal'}</span>`; };
   if ($('liveSkip')) $('liveSkip').onclick = () => { stopLive(); onDone(); };
 }
+const _stopLive = stopLive;
+stopLive = function () { _stopLive(); if (LIVE.doneT) clearTimeout(LIVE.doneT); LIVE.doneT = null; };
 
-// ---------- uitslag en klassementen ----------
+// ---------- uitslag, klassementen, einde ----------
 function stageResultHtml(s) {
-  const name = id => esc(G.byId[id].name), tn = id => G.teams[G.byId[id].teamIdx].name, mine = id => G.byId[id].teamIdx === G.human;
-  const gain = s.gain || {};
-  let h = `<div class="card bd-acc"><h2>Uitslag etappe ${s.no}: ${SUB_NAME[s.sub]}</h2>`;
-  const myBest = (s.full || s.top).findIndex(x => mine(x.id)), rowP = me().ledger.find(r => r.no === s.no);
+  const name = id => esc(G.byId[id].name), mine = id => G.byId[id].teamIdx === G.human;
+  const gain = s.gain || {}, F = s.full || s.top;
+  let h = `<div class="card"><h2>Uitslag etappe ${s.no} <span class="mut">${SUB_NAME[s.sub]}</span></h2>`;
+  h += podiumHtml(F.slice(0, 3).map(x => x.id), id => { const x = F.find(y => y.id === id); return x && x.gap ? '+' + fmtT(x.gap) : 'z.t.'; }).replace('class="podium"', 'class="podium compact"');
+  const myBest = F.findIndex(x => mine(x.id)), rowP = me().ledger.find(r => r.no === s.no);
   const myPts = rowP ? Object.entries(rowP).filter(([k]) => k !== 'no').reduce((a, [, v]) => a + v, 0) : 0;
   const defs = (s.defend || []).filter(d => mine(d.id)).map(d => d.joined ? `${name(d.id)} sprong mee om de bollentrui te verdedigen (gevaar: ${name(d.threat)})` : d.threat ? `${name(d.id)} raakte niet mee met ${name(d.threat)}` : `${name(d.id)} hoefde niet te verdedigen`);
-  h += `<div class="box-me"><b>Jouw dag:</b> ${myPts} managerpunten · beste renner ${myBest >= 0 ? (myBest + 1) + 'e (' + name((s.full || s.top)[myBest].id) + ')' : '–'}${defs.length ? '<br>' + defs.join('<br>') : ''}</div>`;
-  if (s.story && s.story.length) h += `<div class="box"><b>Koersverslag</b>${s.story.map(x => `<div class="c-acc"${x.me ? '' : ''}>${x.me ? '▸ ' : ''}${esc(x.t)}</div>`).join('')}</div>`;
-  if (false) {
-    h += `<div>${s.vlucht.length ? `Vlucht van ${s.vlucht.length}: ${s.vlucht.map(id => (mine(id) ? '<b>' : '') + name(id) + (mine(id) ? '</b>' : '')).join(', ')}. ${s.vluchtWon ? '<b class="c-grn">De vlucht bleef voor.</b>' : 'Ingelopen.'}` : 'Geen vlucht van betekenis.'}</div>`;
-    h += `<div class="mut note">Kopwerk: ${s.workers.length ? s.workers.map(i => G.teams[i].name + (s.workMode && s.workMode[i] === 'control' ? ' (gat controleren)' : '')).join(', ') : 'niemand'}${s.combat ? ' · Strijdlust: ' + name(s.combat) : ''}${s.out.length ? ' · Uitgevallen: ' + s.out.map(o => name(o.id) + ' (' + o.why + ')').join(', ') : ''}</div>`;
-  }
-  if (s.combat) h += `<div class="mut mb8">Strijdlust: ${name(s.combat)}</div>`;
-  if (false) h += `<div class="mut note">Uitgevallen: ${s.out.map(o => name(o.id) + ' (' + o.why + ')').join(', ')}</div>`;
-  const ev = (s.events || []).filter(e => mine(e.id) || s.top.slice(0, 10).some(x => x.id === e.id) || (G.state.gcTop10 && G.state.gcTop10.has(e.id)));
-  if (ev.length && !s.story) h += `<div class="mut note-tight">Pech: ${ev.map(e => (mine(e.id) ? '<b>' : '') + name(e.id) + (mine(e.id) ? '</b>' : '') + ' (' + e.what + ')').join(', ')}</div>`;
-  const sk = RES_SORT, th = (k, l, cls) => `<th class="${cls || ''} pointer" onclick="setResSort('${k}')">${l}${sk === k ? ' ▼' : ''}</th>`;
+  h += `<div class="dayline"><div class="fact"><small>Jouw dag</small><b>${myPts} punten</b></div><div class="fact"><small>Beste renner</small><b>${myBest >= 0 ? (myBest + 1) + 'e · ' + name(F[myBest].id) : '–'}</b></div>${s.combat ? `<div class="fact"><small>Strijdlust</small><b>${name(s.combat)}</b></div>` : ''}${defs.length ? `<div class="mut w100">${defs.join('<br>')}</div>` : ''}</div>`;
+  if (s.story && s.story.length) h += `<div class="sub-h">Koersverslag</div><div class="report">${s.story.map(x => `<p class="${x.me ? 'me' : ''}">${esc(x.t)}</p>`).join('')}</div>`;
+  const sk = RES_SORT, th = (k, l, cls) => `<th class="${cls || ''} sortable" onclick="setResSort('${k}')">${l}${sk === k ? ' ↓' : ''}</th>`;
   // klassement na deze rit: plaats (met wie stijgt of zakt) en achterstand op de gele trui
   const gcPos = {}, gcGap = {}, prevPos = {};
   (s.gcAfter || []).forEach(([id, gap], i) => { gcPos[id] = i + 1; gcGap[id] = gap; });
   const prevLog = G.stages.filter(x => !x.rest && x.no < s.no).pop();
   ((prevLog && prevLog.gcAfter) || []).forEach(([id], i) => prevPos[id] = i + 1);
-  const gcCells = id => { const p = gcPos[id]; if (!p) return '<td></td><td></td>'; const q = prevPos[id], mv = q ? q - p : 0; return `<td class="n">${p}${mv > 0 ? ` <span class="up">▲${mv}</span>` : mv < 0 ? ` <span class="down">▼${-mv}</span>` : ''}</td><td class="n">${gcGap[id] ? '+' + fmtT(gcGap[id]) : '<span class="c-acc">geel</span>'}</td>`; };
+  const gcCells = id => { const p = gcPos[id]; if (!p) return '<td></td><td></td>'; const q = prevPos[id], mv = q ? q - p : 0; return `<td class="n">${p}${mv > 0 ? ` <span class="up">▲${mv}</span>` : mv < 0 ? ` <span class="down">▼${-mv}</span>` : ''}</td><td class="n">${gcGap[id] ? '+' + fmtT(gcGap[id]) : JERSEY.gc}</td>`; };
   const hasGc = !!s.gcAfter;
-  h += '<div class="mut">Klik op een kolomtitel om te sorteren.</div><div class="scroll"><table><tr>' + th('pos', '#') + '<th>Renner</th>' + th('team', 'Ploeg') + '<th>Rol</th>' + th('pos', 'Achterstand', 'n') + (hasGc ? th('gc', 'Klass.', 'n') + '<th class="n">Op geel</th>' : '') + th('green', 'Sprintptn', 'n') + th('kom', 'Bergptn', 'n') + th('pts', 'Managerptn', 'n') + '</tr>';
-  const posOf = {}; (s.full || s.top).forEach((x, i) => posOf[x.id] = i);
-  const rowHtml = (x, k) => { const i = posOf[x.id], g = gain[x.id] || {}, pts = (s.top[i] && s.top[i].id === x.id) ? s.top[i].pts : 0; return `<tr class="${mine(x.id) ? 'me' : ''}${k >= 20 && sk === 'pos' ? ' more hide' : ''}"><td>${i + 1}</td><td>${name(x.id)}</td><td class="mut">${tn(x.id)}</td><td class="mut">${roleLabel(x.role, x.goal, s.profile)}</td><td class="n">${!i ? '' : x.gap > 0 ? '+' + fmtT(x.gap) : 'z.t.'}</td>${hasGc ? gcCells(x.id) : ''}<td class="n">${g.green || ''}</td><td class="n">${g.kom || ''}</td><td class="n">${pts || ''}</td></tr>`; };
-  let full = (s.full || s.top).slice();
+  h += '<div class="row between mt12 mb6"><span class="sub-h m0">Uitslag</span><span class="mut">Tik op een kolom om te sorteren</span></div><div class="scroll"><table><tr>' + th('pos', '#') + '<th>Renner</th>' + th('team', 'Ploeg') + '<th>Rol</th>' + th('pos', 'Tijd', 'n') + (hasGc ? th('gc', 'Klass.', 'n') + '<th class="n">Op geel</th>' : '') + th('green', 'Sprint', 'n') + th('kom', 'Berg', 'n') + th('pts', 'Ptn', 'n') + '</tr>';
+  const posOf = {}; F.forEach((x, i) => posOf[x.id] = i);
+  const rowHtml = (x, k) => { const i = posOf[x.id], g = gain[x.id] || {}, pts = (s.top[i] && s.top[i].id === x.id) ? s.top[i].pts : 0; return `<tr class="${mine(x.id) ? 'me' : ''}${k >= 20 && sk === 'pos' ? ' more hide' : ''}"><td class="pos">${i + 1}</td><td><b>${name(x.id)}</b></td><td class="mut">${teamTag(G.byId[x.id].teamIdx)}</td><td class="mut">${roleLabel(x.role, x.goal, s.profile)}</td><td class="n">${!i ? '' : x.gap > 0 ? '+' + fmtT(x.gap) : 'z.t.'}</td>${hasGc ? gcCells(x.id) : ''}<td class="n">${g.green || ''}</td><td class="n">${g.kom || ''}</td><td class="n">${pts || ''}</td></tr>`; };
+  let full = F.slice();
   const ptsOf = x => { const i = posOf[x.id]; return (s.top[i] && s.top[i].id === x.id) ? s.top[i].pts || 0 : 0; };
   if (sk === 'green' || sk === 'kom') full = full.filter(x => (gain[x.id] || {})[sk]).sort((a, b) => gain[b.id][sk] - gain[a.id][sk]);
   if (sk === 'pts') full = full.filter(ptsOf).sort((a, b) => ptsOf(b) - ptsOf(a));
   if (sk === 'gc' && hasGc) full.sort((a, b) => (gcPos[a.id] || 999) - (gcPos[b.id] || 999));
   if (sk === 'team') full.sort((a, b) => (mine(b.id) - mine(a.id)) || G.byId[a.id].teamIdx - G.byId[b.id].teamIdx || posOf[a.id] - posOf[b.id]);
-  h += full.map(rowHtml).join('') + s.out.map(o => `<tr class="${mine(o.id) ? 'me' : ''} more hide"><td>–</td><td>${name(o.id)}</td><td class="mut">${tn(o.id)}</td><td class="mut" colspan="${hasGc ? 7 : 5}">${o.why}</td></tr>`).join('') + '</table></div>';
-  if (full.length > 20 && sk === 'pos') h += `<button class="sec mt6" onclick="const c=this.previousElementSibling.querySelectorAll('.more');const show=c[0].classList.contains('hide');c.forEach(x=>x.classList.toggle('hide',!show));this.textContent=show?'Alleen top 20 tonen':'Volledige uitslag tonen (${full.length} renners${s.out.length ? ', ' + s.out.length + ' uitgevallen' : ''})'">Volledige uitslag tonen (${full.length} renners${s.out.length ? ', ' + s.out.length + ' uitgevallen' : ''})</button>`;
+  h += full.map(rowHtml).join('') + s.out.map(o => `<tr class="${mine(o.id) ? 'me' : ''} more hide"><td>–</td><td>${name(o.id)}</td><td class="mut">${teamTag(G.byId[o.id].teamIdx)}</td><td class="mut" colspan="${hasGc ? 7 : 5}">${o.why}</td></tr>`).join('') + '</table></div>';
+  const more = `Volledige uitslag (${full.length} renners${s.out.length ? ', ' + s.out.length + ' uitgevallen' : ''})`;
+  if (full.length > 20 && sk === 'pos') h += `<button class="sec sm mt8" onclick="const c=this.previousElementSibling.querySelectorAll('.more');const show=c[0].classList.contains('hide');c.forEach(x=>x.classList.toggle('hide',!show));this.textContent=show?'Alleen top 20':'${more}'">${more}</button>`;
   const list = key => Object.entries(gain).filter(([, v]) => v[key]).sort((a, b) => b[1][key] - a[1][key]).slice(0, 8).map(([id, v]) => (mine(+id) ? '<b>' : '') + name(+id) + (mine(+id) ? '</b>' : '') + ' ' + v[key]).join(', ');
-  if (s.profile !== 'TT') h += `<div class="mut mt6">Sprintpunten: ${list('green') || '–'}<br>Bergpunten: ${list('kom') || '–'}</div>`;
+  const notes = [];
+  if (s.profile !== 'TT') notes.push(`${JERSEY.green} ${list('green') || '–'}`, `${JERSEY.kom} ${list('kom') || '–'}`);
   const gelUsed = me().riders.filter(r => (r.gelLog || []).includes(s.no));
-  if (gelUsed.length) h += `<div class="mut">⚡ Gel gebruikt: ${gelUsed.map(r => esc(r.name)).join(', ')} · nog ${me().gels} over</div>`;
-  if (s.teamDay && G.cfg.teamDaily && s.profile !== 'F') h += `<div class="mut">Ploegen van de dag: ${s.teamDay.slice(0, 5).map((ti, i) => (ti === G.human ? '<b>' : '') + teamTag(ti) + (ti === G.human ? '</b>' : '') + ' ' + G.cfg.teamDaily[i]).join(', ')}</div>`;
-  const row = me().ledger.find(r => r.no === s.no);
-
-  const myR = me().riders.filter(r => r.hist && r.hist.some(z => z.no === s.no)).map(r => { const z = r.hist.find(q => q.no === s.no); return `${esc(r.name.split(' ').pop())} ${roleLabel(z.role, null, s.profile).toLowerCase()} −${z.cost}`; });
-  h += `<div class="mut">Verbruik: ${myR.join(' · ')}</div></div>`;
+  if (gelUsed.length) notes.push(`⚡ Gel: ${gelUsed.map(r => esc(r.name)).join(', ')} · nog ${me().gels} over`);
+  if (s.teamDay && G.cfg.teamDaily && s.profile !== 'F') notes.push(`Ploegen van de dag: ${s.teamDay.slice(0, 5).map((ti, i) => (ti === G.human ? '<b>' : '') + teamTag(ti) + (ti === G.human ? '</b>' : '') + ' ' + G.cfg.teamDaily[i]).join(', ')}`);
+  const myR = me().riders.filter(r => r.hist && r.hist.some(z => z.no === s.no)).map(r => { const z = r.hist.find(q => q.no === s.no); return `${esc(shortName(r.name))} ${roleLabel(z.role, null, s.profile).toLowerCase()} −${z.cost}`; });
+  if (myR.length) notes.push('Verbruik: ' + myR.join(' · '));
+  h += `<div class="mt12">${notes.map(x => `<div class="mut my4">${x}</div>`).join('')}</div></div>`;
   return h;
 }
 function standingsHtml() {
-  const ranked = G.teams.slice().sort((a, b) => b.total - a.total);
+  const ranked = G.teams.slice().sort((a, b) => b.total - a.total), top = Math.max(1, ranked[0].total);
   const cl = classificationsFor();
-  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb6">Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="${t.human ? 'me' : ''}"><td>${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' 👤' : ''}</td><td class="n mut">${t.raw ?? t.total}</td><td class="n mut" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
-  const line = (r, v) => `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td>${esc(r.name)}</td><td class="mut">${teamTag(r.teamIdx)}</td><td class="n">${v}</td></tr>`;
+  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb8">Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="${t.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' <span class="mut">· speler</span>' : ''}<div class="mgr-bar"><div style="width:${(t.total / top * 100).toFixed(1)}%"></div></div></td><td class="n mut">${t.raw ?? t.total}</td><td class="n" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
+  const line = (r, i, v) => `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b></td><td class="mut">${teamTag(r.teamIdx)}</td><td class="n">${v}</td></tr>`;
   if (cl) {
     const l = cl.gc[0].gcTime;
-    h += '<div class="card"><h2>Klassementen</h2><h3>Geel</h3><table>' + cl.gc.slice(0, 10).map((r, i) => line(r, i ? '+' + fmtT(r.gcTime - l) : fmtT((G.baseTime || 0) + r.gcTime))).join('') + '</table>';
-    h += '<h3>Groen</h3><table>' + cl.green.filter(r => r.green > 0).slice(0, 5).map(r => line(r, r.green)).join('') + '</table><h3>Bollen</h3><table>' + cl.kom.filter(r => r.kom > 0).slice(0, 5).map(r => line(r, r.kom)).join('') + '</table></div>';
+    h += '<div class="card"><h2>Klassementen</h2><h3>' + JERSEY.gc + ' Algemeen</h3><div class="scroll"><table>' + cl.gc.slice(0, 10).map((r, i) => line(r, i, i ? '+' + fmtT(r.gcTime - l) : fmtT((G.baseTime || 0) + r.gcTime))).join('') + '</table></div>';
+    h += '<h3>' + JERSEY.green + ' Punten</h3><div class="scroll"><table>' + cl.green.filter(r => r.green > 0).slice(0, 5).map((r, i) => line(r, i, r.green)).join('') + '</table></div><h3>' + JERSEY.kom + ' Berg</h3><div class="scroll"><table>' + cl.kom.filter(r => r.kom > 0).slice(0, 5).map((r, i) => line(r, i, r.kom)).join('') + '</table></div></div>';
   }
-  const t = me(), keys = { stage: 'Etappes', gcDaily: 'Geel dag', greenDaily: 'Groen dag', komDaily: 'Bollen dag', combat: 'Strijdlust', gcFinal: 'Geel eind', greenFinal: 'Groen eind', komFinal: 'Bollen eind', superComb: 'Supercomb.', team: 'Ploegen' };
-  h += '<div class="card"><h2>Jouw punten</h2><table>' + Object.entries(keys).filter(([k]) => t.points[k]).map(([k, l]) => `<tr><td>${l}</td><td class="n">${t.points[k]}</td></tr>`).join('') + (t.capCut ? `<tr><td>Renner-plafond <span class="mut">(boven ${G.cfg.riderCap.from} per renner telt ${Math.round(G.cfg.riderCap.factor * 100)}%)</span></td><td class="n">−${t.capCut}</td></tr>` : '') + `<tr><td>Punten</td><td class="n">${t.raw ?? t.total}</td></tr><tr><td>Verwachtingsfactor <span class="mut">(${t.strengthRank}e sterkste draft)</span></td><td class="n">${fx(t.factor)}</td></tr><tr><td><b>Totaal</b></td><td class="n"><b>${t.total}</b></td></tr></table></div></div>`;
+  const t = me(), keys = { stage: 'Etappes', gcDaily: 'Geel dag', greenDaily: 'Groen dag', komDaily: 'Bollen dag', combat: 'Strijdlust', gcFinal: 'Geel eind', greenFinal: 'Groen eind', komFinal: 'Bollen eind', superComb: 'Supercombatief', team: 'Ploegen' };
+  h += '<div class="card"><h2>Jouw punten</h2><table>' + Object.entries(keys).filter(([k]) => t.points[k]).map(([k, l]) => `<tr><td>${l}</td><td class="n">${t.points[k]}</td></tr>`).join('') + (t.capCut ? `<tr><td>Renner-plafond <span class="mut">(boven ${G.cfg.riderCap.from} per renner telt ${Math.round(G.cfg.riderCap.factor * 100)}%)</span></td><td class="n">−${t.capCut}</td></tr>` : '') + `<tr><td>Punten</td><td class="n">${t.raw ?? t.total}</td></tr><tr><td>Verwachtingsfactor <span class="mut">(${t.strengthRank}e sterkste draft)</span></td><td class="n">${fx(t.factor)}</td></tr><tr class="me"><td><b>Totaal</b></td><td class="n"><b>${t.total}</b></td></tr></table></div></div>`;
   return h;
 }
-function classificationsFor() {
-  if (!G.state || !G.stageNo) return null;
-  const alive = G.teams.flatMap(t => t.riders.filter(r => !r.out));
-  return { gc: alive.slice().sort((a, b) => a.gcTime - b.gcTime), green: alive.slice().sort((a, b) => b.green - a.green), kom: alive.slice().sort((a, b) => b.kom - a.kom) };
-}
 function renderEnd() {
-  if (LASTLOG && !liveSeen(LASTLOG)) { $('app').innerHTML = liveHtml(LASTLOG); runLive(LASTLOG, () => { markLiveSeen(LASTLOG); renderEnd(); }); return; }
+  if (LASTLOG && !liveSeen(LASTLOG)) { paint(liveHtml(LASTLOG), 'endlive'); runLive(LASTLOG, () => { markLiveSeen(LASTLOG); renderEnd(); }); return; }
   const ranked = G.teams.slice().sort((a, b) => b.total - a.total), pos = ranked.findIndex(t => t.human) + 1;
-  const n = id => esc(G.byId[id].name), mine = id => G.byId[id].teamIdx === G.human;
-  let h = (LASTLOG ? stageResultHtml(LASTLOG) : '') + `<div class="card"><h2>Einde van de ronde – jij eindigt ${pos}e van ${ranked.length}</h2>`;
-  { const t = me(); h += `<div class="mb6">Jouw punten: ${t.raw} ${fx(t.factor)} = <b>${t.total}</b> <span class="mut">(${t.strengthRank}e sterkste draft van ${ranked.length})</span></div>`; }
-  h += `<div class="mut">Geel: ${n(G.cl.gc[0].id)} · Groen: ${n(G.cl.green[0].id)} · Bollen: ${n(G.cl.kom[0].id)}${G.superComb ? ' · Supercombatief: ' + n(G.superComb) : ''}</div>`;
-  h += '<h3>Etappes</h3><div class="scroll"><table><tr><th>Rit</th><th>Type</th><th>1</th><th>2</th><th>3</th></tr>';
-  G.stages.filter(s => !s.rest).forEach(s => { h += `<tr><td>${s.no}</td><td><span class="pill ${s.profile}">${SUB_NAME[s.sub]}</span></td>` + s.top.slice(0, 3).map(x => `<td>${mine(x.id) ? '<b>' : ''}${n(x.id)}${mine(x.id) ? '</b>' : ''} <span class="mut">${G.teams[G.byId[x.id].teamIdx].name}</span></td>`).join('') + '</tr>'; });
-  h += '</table></div>';
-  h += '<h3>Jouw punten per rit</h3><div class="scroll"><table><tr><th>Rit</th><th class="n">Etappe</th><th class="n">Geel</th><th class="n">Groen</th><th class="n">Bollen</th><th class="n">Strijdlust</th><th class="n">Eind</th><th class="n">Totaal</th></tr>';
-  me().ledger.forEach(r => { const e = (r.gcFinal || 0) + (r.greenFinal || 0) + (r.komFinal || 0) + (r.superComb || 0) + (r.team || 0); const tot = Object.entries(r).filter(([k]) => k !== 'no').reduce((a, [, v]) => a + v, 0); h += `<tr><td>${r.no === 'eind' ? 'Eindklassementen' : r.no}</td><td class="n">${r.stage || ''}</td><td class="n">${r.gcDaily || ''}</td><td class="n">${r.greenDaily || ''}</td><td class="n">${r.komDaily || ''}</td><td class="n">${r.combat || ''}</td><td class="n">${e || ''}</td><td class="n"><b>${tot}</b></td></tr>`; });
-  h += '</table></div><div class="row mt10"><button onclick="$(\'seed\').value=Math.floor(Math.random()*1e6);$(\'btnNew\').click()">Nieuw spel</button></div></div>';
+  const n = id => esc(G.byId[id].name), mine = id => G.byId[id].teamIdx === G.human, t = me();
+  let h = `<div class="hero"><div class="eyebrow">Einde van de ronde</div><h1>Jij eindigt ${pos}e</h1><div class="lead">${t.raw} punten ${fx(t.factor)} = <b>${t.total}</b> · ${t.strengthRank}e sterkste draft van ${ranked.length}</div></div>`;
+  h += `<div class="grid wide"><div class="card"><h2>Managers</h2>${(() => { const ids = ranked.slice(0, 3); return `<div class="podium">${[1, 0, 2].map(i => ids[i] ? `<div class="step p${i + 1}">${jerseySvg(ids[i].color || '#64748b', ids[i].color2 || '#fff', 'kit big')}<b>${esc(ids[i].name)}</b><small>${ids[i].total} punten</small><div class="block2">${i + 1}</div></div>` : '').join('')}</div>`; })()}</div>`;
+  h += `<div class="card"><h2>Truien</h2>${podiumHtml(G.cl.gc.slice(0, 3).map(r => r.id), id => '+' + fmtT(G.byId[id].gcTime - G.byId[G.cl.gc[0].id].gcTime))}<div class="mut">${JERSEY.green} ${n(G.cl.green[0].id)} · ${JERSEY.kom} ${n(G.cl.kom[0].id)}${G.superComb ? ' · Supercombatief: ' + n(G.superComb) : ''}</div></div></div>`;
+  h += '<div class="card"><h2>Etappes</h2><div class="scroll"><table><tr><th>Rit</th><th>Type</th><th>Winnaar</th><th>2</th><th>3</th></tr>';
+  G.stages.filter(s => !s.rest).forEach(s => { h += `<tr><td class="pos">${s.no}</td><td><span class="pill ${s.profile}">${SUB_NAME[s.sub]}</span></td>` + s.top.slice(0, 3).map(x => `<td>${mine(x.id) ? '<b class="c-acc">' : ''}${n(x.id)}${mine(x.id) ? '</b>' : ''} <span class="mut">${teamTag(G.byId[x.id].teamIdx)}</span></td>`).join('') + '</tr>'; });
+  h += '</table></div></div>';
+  h += '<div class="card"><h2>Jouw punten per rit</h2><div class="scroll"><table><tr><th>Rit</th><th class="n">Etappe</th><th class="n">Geel</th><th class="n">Groen</th><th class="n">Bollen</th><th class="n">Strijdlust</th><th class="n">Ploegen</th><th class="n">Eind</th><th class="n">Totaal</th></tr>';
+  t.ledger.forEach(r => { const e = (r.gcFinal || 0) + (r.greenFinal || 0) + (r.komFinal || 0) + (r.superComb || 0); const tot = Object.entries(r).filter(([k]) => k !== 'no').reduce((a, [, v]) => a + v, 0); h += `<tr><td>${r.no === 'eind' ? 'Eindklassementen' : r.no}</td><td class="n">${r.stage || ''}</td><td class="n">${r.gcDaily || ''}</td><td class="n">${r.greenDaily || ''}</td><td class="n">${r.komDaily || ''}</td><td class="n">${r.combat || ''}</td><td class="n">${r.team || ''}</td><td class="n">${e || ''}</td><td class="n"><b>${tot}</b></td></tr>`; });
+  h += '</table></div></div>';
+  if (LASTLOG) h += stageResultHtml(LASTLOG);
   h += standingsHtml();
-  $('app').innerHTML = h;
-}
-render();
-
-
-// wie is er aan de beurt in de draft, en hoe lang nog
-function draftTurnHtml() {
-  const s = ONLINE.state, turn = s.game.turn, p = s.players.find(x => x.team === turn);
-  const mine = turn === G.human;
-  const who = mine ? '<b class="c-acc">Jij bent aan de beurt!</b>' : p ? `<b>${esc(p.name)}</b> is aan de beurt` : 'Een AI-ploeg kiest';
-  const last = (G.draft.log || []).slice().reverse().find(x => s.players.some(q => q.team === x.team));
-  const lastTxt = last ? `<div class="mut">Laatste pick van een speler: ${esc(s.players.find(q => q.team === last.team).name)} koos ${esc(RIDER_NAME(last.id))}</div>` : '';
-  return `<div class="statusbar"><div class="grow minw200"><div class="stage">Draft · ronde ${G.draft.round + 1} van ${G.draft.per}</div><div>${who}</div>${lastTxt}<div class="mut">Wie niet op tijd kiest, laat zijn assistent kiezen.</div></div>${s.comp.deadline ? `<span class="mut">Tijd</span><span class="cd">${fmtLeft(new Date(s.comp.deadline) - Date.now())}</span>` : ''}</div>`;
+  paint(h, 'end');
 }
 
 // ---------- online laag: inloggen, competities, lobby, synchroniseren met de server ----------
@@ -597,12 +801,11 @@ const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `om ${(t.times || [t.time]
 // speeltempo kiezen: vaste uren (meerdere per dag, gekozen dagen), om de zoveel tijd, of zodra iedereen klaar is
 function tempoFields(t = { mode: 'daily', times: ['20:00'] }) {
   const times = (t.times || (t.time ? [t.time] : ['20:00'])).join(', '), days = t.days || [1, 2, 3, 4, 5, 6, 7];
-  return `<div class="row my6"><label class="mut">Ritten <select id="tm"><option value="daily"${t.mode === 'daily' ? ' selected' : ''}>op vaste uren</option><option value="interval"${t.mode === 'interval' ? ' selected' : ''}>om de zoveel tijd</option><option value="ready"${t.mode === 'ready' ? ' selected' : ''}>zodra iedereen klaar is</option></select></label></div>
-    <div id="tmDaily"><div class="row my6"><input id="tmTimes" value="${times}" placeholder="12:00, 18:00, 21:00" class="grow"></div><div class="mut">Eén of meer uren, gescheiden door komma's. Bijvoorbeeld 12:00, 18:00, 21:00 voor drie ritten per dag.</div>
-      <div class="row my6">${DAYS.map((d, i) => `<label class="chip"><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}> ${d}</label>`).join('')}</div></div>
-    <div id="tmInt" class="row my6 hide"><input id="tmMin" type="number" min="1" value="${t.minutes || 60}"> <span class="mut">minuten tussen twee ritten</span></div>
-    <div id="tmReady" class="row my6 hide"><span class="mut">uiterlijk na</span> <input id="tmMax" type="number" min="1" value="${t.maxHours || 48}"> <span class="mut">uur</span></div>
-    <div class="mut">Zijn alle spelers klaar, dan wordt de rit altijd meteen gereden.</div>`;
+  return `<label class="field"><span>Wanneer wordt er gereden</span><select id="tm"><option value="daily"${t.mode === 'daily' ? ' selected' : ''}>Op vaste uren</option><option value="interval"${t.mode === 'interval' ? ' selected' : ''}>Om de zoveel tijd</option><option value="ready"${t.mode === 'ready' ? ' selected' : ''}>Zodra iedereen klaar is</option></select></label>
+    <div id="tmDaily"><label class="field"><span>Uren</span><input id="tmTimes" value="${times}" placeholder="12:00, 18:00, 21:00"></label><div class="field"><span>Dagen</span><div class="daypick">${DAYS.map((d, i) => `<label><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}><span>${d}</span></label>`).join('')}</div></div><div class="help mb12">Eén of meer uren, gescheiden door komma's. Bijvoorbeeld 12:00, 18:00, 21:00 voor drie ritten per dag.</div></div>
+    <label id="tmInt" class="field hide"><span>Minuten tussen twee ritten</span><input id="tmMin" type="number" min="1" value="${t.minutes || 60}"></label>
+    <label id="tmReady" class="field hide"><span>Uiterlijk na (uren)</span><input id="tmMax" type="number" min="1" value="${t.maxHours || 48}"></label>
+    <div class="help mb12">Zijn alle spelers klaar, dan wordt de rit altijd meteen gereden.</div>`;
 }
 function bindTempo() { const sync = () => { const v = $('tm').value; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); }; $('tm').onchange = sync; sync(); }
 function readTempo() {
@@ -614,11 +817,11 @@ function readTempo() {
 }
 const STATUS_TXT = { lobby: 'Wacht op start', draft: 'Draft bezig', tour: 'Ronde bezig', done: 'Afgelopen' };
 // ploegkleuren tonen
-const kit = (c1, c2, big) => `<span class="kit${big ? ' big' : ''}" style="--c1:${c1 || '#64748b'};--c2:${c2 || '#ffffff'}"></span>`;
+const kit = (c1, c2, big) => jerseySvg(c1 || '#64748b', c2 || '#ffffff', 'kit' + (big ? ' big' : ''));
 function teamTag(ti) { const t = G && G.teams && G.teams[ti]; return t ? kit(t.color, t.color2) + esc(t.name) : ''; }
 function colorDistC(a, b) { const f = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const [r1, g1, b1] = f(a), [r2, g2, b2] = f(b), rm = (r1 + r2) / 2; return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2); }
-const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Kleuren</span><input type="color" id="${pre}c1" value="${c1 || '#ffd400'}" title="truikleur"><input type="color" id="${pre}c2" value="${c2 || '#111111'}" title="tweede kleur"></span>`;
-function toast(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
+const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Truikleuren</span><input type="color" id="${pre}c1" value="${c1 || '#ffd400'}" title="truikleur"><input type="color" id="${pre}c2" value="${c2 || '#111111'}" title="tweede kleur"></span>`;
+function toast(msg) { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2400); }
 function showErr(msg) { const e = document.getElementById('errbox'); if (e) { e.textContent = msg; e.classList.remove('hide'); } else alert(msg); }
 
 async function api(action, input = {}, method = 'POST') {
@@ -651,7 +854,7 @@ async function boot() {
 function headerWho() {
   const w = document.getElementById('who');
   if (!w) return;
-  w.innerHTML = ONLINE.user ? `<span>${esc(ONLINE.user.email || '')}</span><button class="sec btn-xs" id="btnOut">Uitloggen</button>` : '';
+  w.innerHTML = ONLINE.user ? `<span>${esc(ONLINE.user.email || '')}</span><button class="sec xs" id="btnOut">Uitloggen</button>` : '';
   const b = document.getElementById('btnOut');
   if (b) b.onclick = async () => { if (ONLINE.sb) await ONLINE.sb.auth.signOut(); else { localStorage.removeItem('wm-test-user'); ONLINE.testUser = null; } ONLINE.user = null; location.hash = '#/'; route(); };
 }
@@ -671,14 +874,14 @@ async function route() {
 function renderLogin(joinCode) {
   if (joinCode) sessionStorage.setItem('wm-join', joinCode);
   const local = !ONLINE.sb;
-  $('app').innerHTML = `<div class="hero"><h1>Wielermanager</h1><div class="mt6">Draft je ploeg, stippel elke rit je tactiek uit en neem het op tegen je vrienden in een grote ronde van 21 etappes.</div></div>
+  paint(`<div class="hero"><div class="eyebrow">21 etappes · 20 ploegen</div><h1>Wielermanager</h1><div class="lead">Draft je ploeg, stippel elke rit je tactiek uit en neem het op tegen je vrienden in een grote ronde.</div></div>
   <div class="card narrow"><h2>${local ? 'Testmodus' : 'Inloggen'}</h2>
-  ${local ? '<div class="mut mb8">Er is geen Supabase ingesteld, dus je speelt lokaal met een testnaam.</div><div class="row"><input id="tname" placeholder="Jouw naam" class="grow"><button id="go"><span>Verder</span></button></div>'
+  ${local ? '<div class="mut mb8">Er is geen Supabase ingesteld, dus je speelt lokaal met een testnaam.</div><div class="row"><input id="tname" placeholder="Jouw naam" class="grow"><button id="go"><span class="btn-label">Verder <span class="arrow">→</span></span></button></div>'
     : `<div class="mut mb8">Log in met het e-mailadres en wachtwoord dat je kreeg.</div>
        <div class="row mb8"><input id="mail" type="email" placeholder="naam@voorbeeld.be" class="grow" autocomplete="email"></div>
-       <div class="row"><input id="pass" type="password" placeholder="Wachtwoord" class="grow" autocomplete="current-password"><button id="go"><span>Inloggen</span></button></div>
+       <div class="row"><input id="pass" type="password" placeholder="Wachtwoord" class="grow" autocomplete="current-password"><button id="go"><span class="btn-label">Inloggen <span class="arrow">→</span></span></button></div>
        <details class="mt12"><summary>Geen wachtwoord? Stuur me een inloglink</summary><div class="mut my6">Je krijgt een link per mail. Supabase verstuurt er gratis maar een paar per uur.</div><button class="sec" id="goLink"><span>Stuur link</span></button><div id="sent" class="mut hide mt8 c-grn">Check je mailbox en klik op de link.</div></details>`}
-  <div id="errbox" class="err hide mt8"></div></div>`;
+  <div id="errbox" class="err hide mt8"></div></div>`, 'login');
   const after = () => { const jc = sessionStorage.getItem('wm-join'); location.hash = jc ? '#/join/' + jc : '#/'; route(); };
   if (local) { $('go').onclick = () => { const n = $('tname').value.trim(); if (!n) return; localStorage.setItem('wm-test-user', n); ONLINE.testUser = n; ONLINE.user = { email: n + ' (test)' }; after(); }; return; }
   const login = async () => {
@@ -703,18 +906,19 @@ function renderLogin(joinCode) {
 async function renderHome(joinCode) {
   joinCode = joinCode || sessionStorage.getItem('wm-join') || '';
   sessionStorage.removeItem('wm-join');
-  $('app').innerHTML = '<div class="card">Laden…</div>';
+  paint('<div class="loading"><span></span></div>', 'loading');
   let mine = [];
   try { mine = await api('mine', {}, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-  const tempoForm = tempoFields() + `<div class="row my6"><label class="mut">Tijd per pick in de draft <input id="pm" type="number" min="1" value="120"> min</label></div>`;
-  $('app').innerHTML = `<div id="errbox" class="err hide"></div>
+  const tempoForm = tempoFields() + `<label class="field"><span>Tijd per pick in de draft (minuten)</span><input id="pm" type="number" min="1" value="120"></label>`;
+  paint(`<div id="errbox" class="err hide"></div>
+  <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
   <div class="grid">
-    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b class="cond18">${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="sec" data-del="${c.id}" data-name="${esc(c.name)}" style="padding:3px 8px;font-size:12px" title="Competitie stopzetten en verwijderen"><span>✕</span></button>` : ''}</span></a>`).join('') : '<div class="mut">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
+    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
     <div>
-      <div class="card"><h2>Meedoen</h2><div class="row"><input class="code-input" id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}"><input class="grow" id="jteam" placeholder="Naam van je ploeg"></div><div class="row mt8">${colorInputs('j', '#2f7bff', '#ffffff')}<button id="btnJoin"><span>Meedoen</span></button></div></div>
-      <div class="card"><h2>Nieuwe competitie</h2><div class="row"><input class="grow" id="cname" placeholder="Naam (bv. Tour van de vrienden)"></div><div class="row mt6"><input class="grow" id="cteam" placeholder="Naam van je ploeg">${colorInputs('c', '#ffd400', '#111111')}</div>${tempoForm}<button id="btnCreate"><span>Aanmaken</span></button></div>
+      <div class="card"><h2>Meedoen</h2><label class="field"><span>Code</span><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" class="code-input"></label><label class="field"><span>Naam van je ploeg</span><input id="jteam" placeholder="Bv. Bluebike - Watergroep"></label><div class="row between">${colorInputs('j', '#2f7bff', '#ffffff')}<button id="btnJoin"><span class="btn-label">Meedoen <span class="arrow">→</span></span></button></div></div>
+      <div class="card"><h2>Nieuwe competitie</h2><label class="field"><span>Naam van de competitie</span><input id="cname" placeholder="Bv. Tour van de vrienden"></label><label class="field"><span>Naam van je ploeg</span><input id="cteam" placeholder="Naam van je ploeg"></label><div class="field">${colorInputs('c', '#ffd400', '#111111')}</div>${tempoForm}<button id="btnCreate"><span class="btn-label">Competitie aanmaken <span class="arrow">→</span></span></button></div>
     </div>
-  </div>`;
+  </div>`, 'home');
   bindTempo();
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!confirm('Competitie "' + b.dataset.name + '" stopzetten en verwijderen? Alles gaat verloren, ook voor de andere spelers.')) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { alert(err.message); } });
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
@@ -742,7 +946,7 @@ const stateKey = s => [s.comp.status, s.comp.stage_no, s.game && s.game.draft &&
 
 async function openComp(id, keepTab) {
   ONLINE.compId = id;
-  if (!ONLINE.state || ONLINE.state.comp.id !== id) $('app').innerHTML = '<div class="card">Laden…</div>';
+  if (!ONLINE.state || ONLINE.state.comp.id !== id) paint('<div class="loading"><span></span></div>', 'loading');
   let s;
   try { s = await api('state', { id }, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Terug</a>`; return; }
   const changed = !ONLINE.state || stateKey(ONLINE.state) !== stateKey(s);
@@ -753,7 +957,7 @@ async function openComp(id, keepTab) {
   else {
     G = hydrate(s);
     if (changed) {
-      SUGG = null; OPEN_REACT = null;
+      SUGG = null; OPEN_REACT = null; OPEN_RIDER = null; ONLINE.savedTxt = '';
       PLAN = s.myPlan ? normalize(JSON.parse(JSON.stringify(s.myPlan))) : null;
       PREV = s.prevPlan || null;
       const real = G.stages ? G.stages.filter(x => !x.rest) : [];
@@ -819,43 +1023,98 @@ function tickClock() {
 }
 function playersChips() {
   const s = ONLINE.state; if (!s) return '';
-  return s.players.slice().sort((a, b) => (b.ready - a.ready) || a.name.localeCompare(b.name)).map(p => `<span class="chip ${p.ready ? 'ready' : p.hasPlan ? 'plan' : ''}" title="${p.ready ? 'klaar' : p.hasPlan ? 'plan opgeslagen' : 'nog geen plan'}">${p.ready ? '✓ ' : p.hasPlan ? '✎ ' : ''}${p.team != null && G ? teamTag(p.team) : esc(p.name)}${p.me ? ' (jij)' : ''}</span>`).join('');
+  return s.players.slice().sort((a, b) => (b.ready - a.ready) || a.name.localeCompare(b.name)).map(p => `<span class="chip ${p.ready ? 'ready' : p.hasPlan ? 'busy' : ''}" title="${p.ready ? 'ingediend' : p.hasPlan ? 'bezig' : 'nog niets'}"><span class="dot"></span>${p.team != null && G ? teamTag(p.team) : esc(p.name)}${p.me ? ' <span class="mut">(jij)</span>' : ''}</span>`).join('');
 }
-function updateStatusBits() { const el = document.getElementById('chips'); if (el) el.innerHTML = playersChips(); tickClock(); }
+const andList = a => a.length <= 1 ? a.join('') : a.length === 2 ? a.join(' en ') : a.slice(0, 2).join(', ') + ' en ' + (a.length - 2) + ' andere' + (a.length > 3 ? 'n' : '');
+// wat de hoofdknop zegt: indienen, of na het indienen op wie we nog wachten
+function readyLabel() {
+  const s = ONLINE.state, others = s.players.filter(p => !p.me && !p.ready).map(p => esc(p.name));
+  if (!s.myReady) return 'Plan indienen <span class="arrow">→</span>';
+  return `<span class="waitdot"></span>${others.length ? 'Wachten op ' + andList(others) : s.comp.deadline ? 'Klaar · rit vertrekt straks' : 'Rit vertrekt'}`;
+}
+function updateStatusBits() {
+  const el = document.getElementById('chips'); if (el) el.innerHTML = playersChips();
+  const b = $('btnReady'); if (b && ONLINE.state.myReady) { const l = b.querySelector('.btn-label'), nw = readyLabel(); if (l && l.innerHTML !== nw) l.outerHTML = `<span class="btn-label">${nw}</span>`; }
+  tickClock();
+}
 
-// statusbalk boven de tabs tijdens de ronde
+// statusbalk boven de tabs tijdens de ronde, zoals een titel op tv
 function statusBarHtml(up) {
-  const s = ONLINE.state, t = s.comp.settings.tempo;
+  const s = ONLINE.state, t = s.comp.settings.tempo, st = up.stage, fam = FAM[st.type];
   const deadline = s.comp.deadline ? new Date(s.comp.deadline) : null;
-  return `<div class="statusbar"><div class="grow minw200"><div class="stage">Etappe ${up.no} · ${SUB_NAME[up.stage.type]}</div><div class="mut">${esc(s.comp.name)} · ritten ${TEMPO_TXT(t)}${deadline ? ' · deadline ' + deadline.toLocaleString('nl-BE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div><div id="chips" class="chips mt6">${playersChips()}</div></div>
-    <div class="row">${deadline ? `<span class="mut">Start over</span><span class="cd">${fmtLeft(deadline - Date.now())}</span>` : ''}<button class="sec" id="btnSave"><span>Opslaan</span></button><button class="${s.myReady ? 'ok' : ''}" id="btnReady"><span>${s.myReady ? '✓ Klaar' : 'Plan indienen'}</span></button></div></div>`;
+  const dl = deadline ? deadline.toLocaleString('nl-BE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const btns = s.myReady
+    ? `<button class="waiting" id="btnReady" aria-disabled="true"><span class="btn-label">${readyLabel()}</span></button><button class="sec sm" id="btnEdit"><span class="btn-label">Toch nog wijzigen</span></button>`
+    : `<button id="btnReady"><span class="btn-label">${readyLabel()}</span></button><div class="saved" id="saved">${ONLINE.savedTxt || (s.myPlan ? 'Concept bewaard' : 'Wijzigingen worden vanzelf bewaard')}</div>`;
+  return `<div class="racebar"><div class="no"><small>Etappe</small><b>${up.no}</b></div>
+    <div class="mid"><div class="title"><h1>${SUB_NAME[st.type]}</h1><span class="pill ${fam}">${st.km} km</span><span class="mut">${weatherTxt(st.weather)}</span></div>
+      <div class="meta">${esc(s.comp.name)} · ritten ${TEMPO_TXT(t)}${dl ? ' · deadline ' + dl : ''}</div><div id="chips" class="chips">${playersChips()}</div></div>
+    <div class="act">${deadline ? `<div class="clock"><small>${t && t.mode === 'ready' ? 'Uiterlijk over' : 'Vertrek over'}</small><span class="cd">${fmtLeft(deadline - Date.now())}</span></div>` : ''}<div class="btns">${btns}</div></div></div>`;
+}
+function bindStatusBar() {
+  const b = $('btnReady'), e = $('btnEdit');
+  if (b) b.onclick = () => { if (!ONLINE.state.myReady) submitPlan(true); };
+  if (e) e.onclick = unsubmit;
+  tickClock();
+}
+// ook als het plan-tabblad nog niet open was: dan geldt het voorstel van de assistent
+const planJson = () => { normalize(defaultPlan()); return JSON.parse(JSON.stringify(PLAN, (k, v) => v instanceof Set ? [...v] : v)); };
+// automatisch bewaren als concept: zo gaat er nooit iets verloren, en zien de anderen dat je bezig bent
+function setSaved(t) { ONLINE.savedTxt = t; const el = $('saved'); if (el) el.textContent = t; }
+function planChanged() {
+  const s = ONLINE.state; if (!s || s.myReady || s.comp.status !== 'tour') return;
+  setSaved('Bewaren…');
+  clearTimeout(ONLINE.saveT);
+  ONLINE.saveT = setTimeout(() => { ONLINE.saving = autoSave().finally(() => ONLINE.saving = null); }, 1200);
+}
+async function autoSave() {
+  const s = ONLINE.state; if (!s || s.myReady || !PLAN) return;
+  const up = upcomingStage(G); if (!up) return;
+  try { const plan = planJson(); await api('plan', { id: ONLINE.compId, stageNo: up.no, plan, ready: false }); s.myPlan = plan; setSaved('Concept bewaard'); }
+  catch (e) { setSaved('Niet bewaard'); if (/al gereden|niet gekoerst/.test(e.message)) openComp(ONLINE.compId, true); }
 }
 async function submitPlan(ready) {
   const up = upcomingStage(G);
+  clearTimeout(ONLINE.saveT);
+  if (ONLINE.saving) await ONLINE.saving.catch(() => { });
+  const b = $('btnReady');
+  if (b && ready) { b.classList.add('waiting'); b.innerHTML = '<span class="btn-label"><span class="waitdot"></span>Indienen…</span>'; }
   try {
-    const plan = JSON.parse(JSON.stringify(PLAN, (k, v) => v instanceof Set ? [...v] : v));
+    const plan = planJson();
     await api('plan', { id: ONLINE.compId, stageNo: up.no, plan, ready });
-    ONLINE.state.myReady = ready; ONLINE.state.myPlan = plan;
-    toast(ready ? 'Plan ingediend' : 'Plan opgeslagen');
+    ONLINE.state.myReady = ready; ONLINE.state.myPlan = plan; ONLINE.savedTxt = '';
+    OPEN_RIDER = null; OPEN_REACT = null;
+    toast(ready ? 'Plan ingediend' : 'Plan bewaard');
     openComp(ONLINE.compId, true);
-  } catch (e) { alert(e.message); }
+  } catch (e) { alert(e.message); openComp(ONLINE.compId, true); }
+}
+// terug naar "bezig": kan zolang de rit niet vertrokken is
+async function unsubmit() {
+  const up = upcomingStage(G), b = $('btnEdit');
+  if (b) b.innerHTML = '<span class="btn-label"><span class="waitdot"></span>Even geduld…</span>';
+  try {
+    await api('plan', { id: ONLINE.compId, stageNo: up.no, plan: ONLINE.state.myPlan || planJson(), ready: false });
+    ONLINE.state.myReady = false; ONLINE.savedTxt = 'Je bent terug bezig';
+    toast('Je kan je plan weer aanpassen');
+  } catch (e) { toast(/al gereden/.test(e.message) ? 'Te laat: de rit is al vertrokken' : e.message); }
+  openComp(ONLINE.compId, true);
 }
 
 // ---------- lobby ----------
 function renderLobby(s) {
   const link = location.origin + location.pathname + '#/join/' + s.comp.code;
   const t = s.comp.settings.tempo || {};
-  let h = `<div class="hero"><div class="mut">Competitie</div><h1>${esc(s.comp.name)}</h1><div class="row mt10"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span>Kopieer uitnodigingslink</span></button></div><div class="mut mt6">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per pick in de draft</div></div>`;
-  h += `<div class="grid"><div class="card"><h2>Spelers (${s.players.length}/20)</h2>${s.players.map(p => `<div class="py4">${kit(p.color, p.color2)}${esc(p.name)}${p.me ? ' <span class="mut">(jij)</span>' : ''}</div>`).join('')}<div class="mut mt8">De overige ${20 - s.players.length} ploegen worden AI-ploegen. Wie zijn plan niet indient, laat zijn assistent-ploegleider rijden.</div>`;
-  h += s.comp.owner ? `<div class="mt12"><button id="btnStart"><span>Start de draft</span></button></div>` : '<div class="mut mt12">Wacht tot de maker de draft start.</div>';
+  let h = `<div class="hero"><div class="eyebrow">Competitie · wacht op start</div><h1>${esc(s.comp.name)}</h1><div class="row mt12"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span class="btn-label">Uitnodigingslink kopiëren</span></button></div><div class="lead">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per pick in de draft</div></div>`;
+  h += `<div class="grid"><div class="card"><h2>Spelers <span class="mut">${s.players.length} van 20</span></h2><div class="players">${s.players.map(p => `<div class="pl">${kit(p.color, p.color2, true)}<div><b>${esc(p.name)}</b>${p.me ? ' <span class="mut">(jij)</span>' : ''}</div></div>`).join('')}</div><div class="help">De overige ${20 - s.players.length} ploegen worden AI-ploegen. Wie zijn plan niet indient, laat zijn assistent-ploegleider rijden.</div>`;
+  h += s.comp.owner ? `<button class="mt16" id="btnStart"><span class="btn-label">Start de draft <span class="arrow">→</span></span></button>` : '<div class="help mt12">Wacht tot de maker de draft start.</div>';
   h += '</div>';
-  if (s.comp.owner) h += `<div class="card"><h2>Instellingen</h2>${tempoFields(t)}<div class="row mt8"><label class="mut">Tijd per pick <input id="pm" type="number" value="${s.comp.settings.pickMinutes}"> min</label><button class="sec" id="btnSet"><span>Bewaren</span></button></div></div>`;
   const me = s.players.find(p => p.me);
-  h += `<div class="card"><h2>Jouw ploeg</h2><div class="row"><input class="grow" id="myName" value="${esc(me.name)}" maxlength="30">${colorInputs('m', me.color || '#2f7bff', me.color2)}</div><div id="colWarn" class="colorwarn mt6"></div><div class="row mt8"><span id="myKit">${kit(me.color, me.color2, true)}</span><button class="sec" id="btnTeam"><span>Bewaren</span></button></div><div class="mut mt8">De AI-ploegen hebben vaste kleuren. Lijkt er een te hard op die van een speler, dan krijgt die AI-ploeg een andere kleur.</div></div>`;
+  h += `<div class="card"><h2>Jouw ploeg</h2><label class="field"><span>Ploegnaam</span><input id="myName" value="${esc(me.name)}" maxlength="30"></label><div class="row between">${colorInputs('m', me.color || '#2f7bff', me.color2)}<span id="myKit">${kit(me.color, me.color2, true)}</span></div><div id="colWarn" class="colorwarn mt6"></div><button class="sec mt12" id="btnTeam"><span class="btn-label">Bewaren</span></button><div class="help">De AI-ploegen hebben vaste kleuren. Lijkt er een te hard op die van een speler, dan krijgt die AI-ploeg een andere kleur.</div></div>`;
+  if (s.comp.owner) h += `<div class="card"><h2>Instellingen</h2>${tempoFields(t)}<label class="field"><span>Tijd per pick (minuten)</span><input id="pm" type="number" value="${s.comp.settings.pickMinutes}"></label><button class="sec" id="btnSet"><span class="btn-label">Bewaren</span></button></div>`;
   h += '</div>';
-  if (s.comp.owner) h += `<div class="row mb8"><button class="sec" id="btnReroll"><span>🎲 Nieuw parcours</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
+  if (s.comp.owner) h += `<div class="row mb12"><button class="sec" id="btnReroll"><span class="btn-label">Nieuw parcours loten</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
   h += courseHtml(s.course, false);
-  $('app').innerHTML = h;
+  paint(h, 'lobby' + s.comp.id);
   if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
   const checkCol = () => { const c = $('mc1').value, near = s.players.filter(p => !p.me && p.color && colorDistC(p.color, c) < 120); $('colWarn').textContent = near.length ? 'Lijkt sterk op de kleur van ' + near.map(p => p.name).join(', ') + '.' : ''; $('myKit').innerHTML = kit(c, $('mc2').value, true); };
   $('mc1').oninput = checkCol; $('mc2').oninput = checkCol; checkCol();

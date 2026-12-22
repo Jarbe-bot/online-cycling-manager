@@ -61,22 +61,29 @@ Zonder Supabase-gegevens gebruikt de server een tijdelijke geheugen-database.
 
 ## Het uitzicht aanpassen
 
-Alle opmaak staat in `style.css`. Bovenaan staan de hoofdkleuren als variabelen (`--acc` is het geel, `--bg` de achtergrond, `--card` de kaarten). Daaronder de knoppen, tabs en tabellen, en onderaan de kleine hulpklassen (`mt6` = marge boven 6 pixels, `box` = kader, `box-me` = jouw-dag-vak, enzovoort) en de aanpassingen voor gsm. Pas het bestand aan en herlaad de pagina; er is geen bouwstap nodig.
+Alle opmaak staat in `src/style.css` (bij het bouwen gekopieerd naar `style.css`). Bovenaan staan de kleuren als variabelen: `--acc` is het geel van de leiderstrui, `--bg` de achtergrond, `--s1` tot `--s3` de vlakken, `--line` de haarlijnen. Het lettertype is Archivo; het staat zelf in `fonts/`, zodat er niets van Google geladen wordt.
 
 ## Versies van de spelmotor
 
-Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`engines/v1.js`, later `v2.js` …). Omdat de server het spel telkens opnieuw afspeelt uit de picks en plannen, zou een nieuwe motor anders de hele lopende ronde herschrijven. Een nieuwe motorversie geldt dus alleen voor nieuwe competities.
+Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`engines/v1.js`, `engines/v2.js` …). Omdat de server het spel telkens opnieuw afspeelt uit de picks en plannen, zou een nieuwe motor anders de hele lopende ronde herschrijven. Een nieuwe motorversie geldt dus alleen voor nieuwe competities.
 
-## De spelmotor bijwerken
+- **v1**: de eerste online versie.
+- **v2** (nieuwe competities): wordt een vlucht voor het klassement achtervolgd en haalt ze het toch, dan krijgt de best geplaatste vluchter zelden veel meer dan zijn achterstand op geel. AI-renners met minder dan 24 stamina sparen zich in de groupetto, zodat er in week drie geen hele ploegen meer opgeven.
 
-`engine.js`, `riders.json`, `index.html` en `style.css` worden gebouwd uit de speelbare versie in `../sim` met `python3 build.py`. Pas je zelf `style.css` aan, kopieer je wijzigingen dan ook naar `src/style.css`, anders overschrijft een nieuwe bouw ze.
+## Bouwen
+
+`python3 build.py` maakt `index.html` uit `src/ui/*.js` (het spel) en `src/shell.js` (inloggen, competities, synchroniseren), kopieert `src/style.css` en haalt de nieuwste `engine.js` en `riders.json` uit `../sim` als die map er is. Tests: `node test/local.js` (server), en met `PORT=3123 node test/dev-server.js` in een tweede venster `node test/browser.js`, `node test/visual.js` en `node test/mobile.js`.
 
 ## Bestanden
 
 | Bestand | Wat |
 |---|---|
 | `index.html` | de app (login, competities, lobby, draft, ronde) |
-| `style.css` | alle opmaak |
+| `style.css` | alle opmaak (gebouwd uit `src/style.css`) |
+| `fonts/` | het lettertype Archivo (vrije licentie, `OFL.txt`) |
+| `src/ui/` | de schermen: draft, plan, live, uitslagen |
+| `src/shell.js` | inloggen, competities, lobby, indienen en automatisch bewaren |
+| `engines/` | de spelmotor per versie (de server) |
 | `engine.js` | de spelmotor, gedeeld door server en browser |
 | `api/game.js` | alle acties: aanmaken, meedoen, starten, kiezen, plan indienen, stand |
 | `api/cron.js` | dagelijkse opruimronde |

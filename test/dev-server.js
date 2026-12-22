@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 const game = require('../api/game'), config = require('../api/config');
 const root = path.join(__dirname, '..');
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const wrap = res => { res.status = c => { res.statusCode = c; return res; }; res.json = o => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); }; return res; };
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');

@@ -61,6 +61,7 @@ const shots = process.argv[2] || '/tmp';
   await new Promise(r => setTimeout(r, 1500));
   const end = await page.evaluate(() => ({ status: ONLINE.state.comp.status, txt: document.querySelector('main').innerText.slice(0, 200) }));
   await page.screenshot({ path: shots + '/o5-einde.png' });
+  if (await page.$('#liveSkip')) { await page.click('#liveSkip'); await new Promise(r => setTimeout(r, 900)); await page.screenshot({ path: shots + '/o5b-eindstand.png', fullPage: true }); }
   await page.setViewport({ width: 390, height: 844, isMobile: true });
   await page.evaluate(() => { TAB = 'stand'; render(); });
   await page.screenshot({ path: shots + '/o6-gsm.png' });

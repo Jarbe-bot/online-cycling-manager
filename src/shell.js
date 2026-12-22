@@ -5,12 +5,11 @@ const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `om ${(t.times || [t.time]
 // speeltempo kiezen: vaste uren (meerdere per dag, gekozen dagen), om de zoveel tijd, of zodra iedereen klaar is
 function tempoFields(t = { mode: 'daily', times: ['20:00'] }) {
   const times = (t.times || (t.time ? [t.time] : ['20:00'])).join(', '), days = t.days || [1, 2, 3, 4, 5, 6, 7];
-  return `<div class="row my6"><label class="mut">Ritten <select id="tm"><option value="daily"${t.mode === 'daily' ? ' selected' : ''}>op vaste uren</option><option value="interval"${t.mode === 'interval' ? ' selected' : ''}>om de zoveel tijd</option><option value="ready"${t.mode === 'ready' ? ' selected' : ''}>zodra iedereen klaar is</option></select></label></div>
-    <div id="tmDaily"><div class="row my6"><input id="tmTimes" value="${times}" placeholder="12:00, 18:00, 21:00" class="grow"></div><div class="mut">Eén of meer uren, gescheiden door komma's. Bijvoorbeeld 12:00, 18:00, 21:00 voor drie ritten per dag.</div>
-      <div class="row my6">${DAYS.map((d, i) => `<label class="chip"><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}> ${d}</label>`).join('')}</div></div>
-    <div id="tmInt" class="row my6 hide"><input id="tmMin" type="number" min="1" value="${t.minutes || 60}"> <span class="mut">minuten tussen twee ritten</span></div>
-    <div id="tmReady" class="row my6 hide"><span class="mut">uiterlijk na</span> <input id="tmMax" type="number" min="1" value="${t.maxHours || 48}"> <span class="mut">uur</span></div>
-    <div class="mut">Zijn alle spelers klaar, dan wordt de rit altijd meteen gereden.</div>`;
+  return `<label class="field"><span>Wanneer wordt er gereden</span><select id="tm"><option value="daily"${t.mode === 'daily' ? ' selected' : ''}>Op vaste uren</option><option value="interval"${t.mode === 'interval' ? ' selected' : ''}>Om de zoveel tijd</option><option value="ready"${t.mode === 'ready' ? ' selected' : ''}>Zodra iedereen klaar is</option></select></label>
+    <div id="tmDaily"><label class="field"><span>Uren</span><input id="tmTimes" value="${times}" placeholder="12:00, 18:00, 21:00"></label><div class="field"><span>Dagen</span><div class="daypick">${DAYS.map((d, i) => `<label><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}><span>${d}</span></label>`).join('')}</div></div><div class="help mb12">Eén of meer uren, gescheiden door komma's. Bijvoorbeeld 12:00, 18:00, 21:00 voor drie ritten per dag.</div></div>
+    <label id="tmInt" class="field hide"><span>Minuten tussen twee ritten</span><input id="tmMin" type="number" min="1" value="${t.minutes || 60}"></label>
+    <label id="tmReady" class="field hide"><span>Uiterlijk na (uren)</span><input id="tmMax" type="number" min="1" value="${t.maxHours || 48}"></label>
+    <div class="help mb12">Zijn alle spelers klaar, dan wordt de rit altijd meteen gereden.</div>`;
 }
 function bindTempo() { const sync = () => { const v = $('tm').value; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); }; $('tm').onchange = sync; sync(); }
 function readTempo() {
@@ -22,11 +21,11 @@ function readTempo() {
 }
 const STATUS_TXT = { lobby: 'Wacht op start', draft: 'Draft bezig', tour: 'Ronde bezig', done: 'Afgelopen' };
 // ploegkleuren tonen
-const kit = (c1, c2, big) => `<span class="kit${big ? ' big' : ''}" style="--c1:${c1 || '#64748b'};--c2:${c2 || '#ffffff'}"></span>`;
+const kit = (c1, c2, big) => jerseySvg(c1 || '#64748b', c2 || '#ffffff', 'kit' + (big ? ' big' : ''));
 function teamTag(ti) { const t = G && G.teams && G.teams[ti]; return t ? kit(t.color, t.color2) + esc(t.name) : ''; }
 function colorDistC(a, b) { const f = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const [r1, g1, b1] = f(a), [r2, g2, b2] = f(b), rm = (r1 + r2) / 2; return Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2); }
-const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Kleuren</span><input type="color" id="${pre}c1" value="${c1 || '#ffd400'}" title="truikleur"><input type="color" id="${pre}c2" value="${c2 || '#111111'}" title="tweede kleur"></span>`;
-function toast(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
+const colorInputs = (pre, c1, c2) => `<span class="colors"><span class="mut">Truikleuren</span><input type="color" id="${pre}c1" value="${c1 || '#ffd400'}" title="truikleur"><input type="color" id="${pre}c2" value="${c2 || '#111111'}" title="tweede kleur"></span>`;
+function toast(msg) { document.querySelectorAll('.toast').forEach(x => x.remove()); const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2400); }
 function showErr(msg) { const e = document.getElementById('errbox'); if (e) { e.textContent = msg; e.classList.remove('hide'); } else alert(msg); }
 
 async function api(action, input = {}, method = 'POST') {
@@ -59,7 +58,7 @@ async function boot() {
 function headerWho() {
   const w = document.getElementById('who');
   if (!w) return;
-  w.innerHTML = ONLINE.user ? `<span>${esc(ONLINE.user.email || '')}</span><button class="sec" id="btnOut" style="padding:4px 10px;font-size:13px">Uitloggen</button>` : '';
+  w.innerHTML = ONLINE.user ? `<span>${esc(ONLINE.user.email || '')}</span><button class="sec xs" id="btnOut">Uitloggen</button>` : '';
   const b = document.getElementById('btnOut');
   if (b) b.onclick = async () => { if (ONLINE.sb) await ONLINE.sb.auth.signOut(); else { localStorage.removeItem('wm-test-user'); ONLINE.testUser = null; } ONLINE.user = null; location.hash = '#/'; route(); };
 }
@@ -79,14 +78,14 @@ async function route() {
 function renderLogin(joinCode) {
   if (joinCode) sessionStorage.setItem('wm-join', joinCode);
   const local = !ONLINE.sb;
-  $('app').innerHTML = `<div class="hero"><h1>Wielermanager</h1><div class="mt6">Draft je ploeg, stippel elke rit je tactiek uit en neem het op tegen je vrienden in een grote ronde van 21 etappes.</div></div>
+  paint(`<div class="hero"><div class="eyebrow">21 etappes · 20 ploegen</div><h1>Wielermanager</h1><div class="lead">Draft je ploeg, stippel elke rit je tactiek uit en neem het op tegen je vrienden in een grote ronde.</div></div>
   <div class="card narrow"><h2>${local ? 'Testmodus' : 'Inloggen'}</h2>
-  ${local ? '<div class="mut mb8">Er is geen Supabase ingesteld, dus je speelt lokaal met een testnaam.</div><div class="row"><input id="tname" placeholder="Jouw naam" class="grow"><button id="go"><span>Verder</span></button></div>'
+  ${local ? '<div class="mut mb8">Er is geen Supabase ingesteld, dus je speelt lokaal met een testnaam.</div><div class="row"><input id="tname" placeholder="Jouw naam" class="grow"><button id="go"><span class="btn-label">Verder <span class="arrow">→</span></span></button></div>'
     : `<div class="mut mb8">Log in met het e-mailadres en wachtwoord dat je kreeg.</div>
        <div class="row mb8"><input id="mail" type="email" placeholder="naam@voorbeeld.be" class="grow" autocomplete="email"></div>
-       <div class="row"><input id="pass" type="password" placeholder="Wachtwoord" class="grow" autocomplete="current-password"><button id="go"><span>Inloggen</span></button></div>
+       <div class="row"><input id="pass" type="password" placeholder="Wachtwoord" class="grow" autocomplete="current-password"><button id="go"><span class="btn-label">Inloggen <span class="arrow">→</span></span></button></div>
        <details class="mt12"><summary>Geen wachtwoord? Stuur me een inloglink</summary><div class="mut my6">Je krijgt een link per mail. Supabase verstuurt er gratis maar een paar per uur.</div><button class="sec" id="goLink"><span>Stuur link</span></button><div id="sent" class="mut hide mt8 c-grn">Check je mailbox en klik op de link.</div></details>`}
-  <div id="errbox" class="err hide mt8"></div></div>`;
+  <div id="errbox" class="err hide mt8"></div></div>`, 'login');
   const after = () => { const jc = sessionStorage.getItem('wm-join'); location.hash = jc ? '#/join/' + jc : '#/'; route(); };
   if (local) { $('go').onclick = () => { const n = $('tname').value.trim(); if (!n) return; localStorage.setItem('wm-test-user', n); ONLINE.testUser = n; ONLINE.user = { email: n + ' (test)' }; after(); }; return; }
   const login = async () => {
@@ -111,18 +110,19 @@ function renderLogin(joinCode) {
 async function renderHome(joinCode) {
   joinCode = joinCode || sessionStorage.getItem('wm-join') || '';
   sessionStorage.removeItem('wm-join');
-  $('app').innerHTML = '<div class="card">Laden…</div>';
+  paint('<div class="loading"><span></span></div>', 'loading');
   let mine = [];
   try { mine = await api('mine', {}, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
-  const tempoForm = tempoFields() + `<div class="row" style="margin:6px 0"><label class="mut">Tijd per pick in de draft <input id="pm" type="number" min="1" value="120"> min</label></div>`;
-  $('app').innerHTML = `<div id="errbox" class="err hide"></div>
+  const tempoForm = tempoFields() + `<label class="field"><span>Tijd per pick in de draft (minuten)</span><input id="pm" type="number" min="1" value="120"></label>`;
+  paint(`<div id="errbox" class="err hide"></div>
+  <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
   <div class="grid">
-    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b style="font-family:var(--cond);font-size:18px">${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="sec" data-del="${c.id}" data-name="${esc(c.name)}" style="padding:3px 8px;font-size:12px" title="Competitie stopzetten en verwijderen"><span>✕</span></button>` : ''}</span></a>`).join('') : '<div class="mut">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
+    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
     <div>
-      <div class="card"><h2>Meedoen</h2><div class="row"><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" style="width:110px;text-transform:uppercase;font-family:var(--cond);font-size:18px;letter-spacing:2px"><input id="jteam" placeholder="Naam van je ploeg" style="flex:1"></div><div class="row" style="margin-top:8px">${colorInputs('j', '#2f7bff', '#ffffff')}<button id="btnJoin"><span>Meedoen</span></button></div></div>
-      <div class="card"><h2>Nieuwe competitie</h2><div class="row"><input id="cname" placeholder="Naam (bv. Tour van de vrienden)" style="flex:1"></div><div class="row" style="margin-top:6px"><input id="cteam" placeholder="Naam van je ploeg" style="flex:1">${colorInputs('c', '#ffd400', '#111111')}</div>${tempoForm}<button id="btnCreate"><span>Aanmaken</span></button></div>
+      <div class="card"><h2>Meedoen</h2><label class="field"><span>Code</span><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" class="code-input"></label><label class="field"><span>Naam van je ploeg</span><input id="jteam" placeholder="Bv. Bluebike - Watergroep"></label><div class="row between">${colorInputs('j', '#2f7bff', '#ffffff')}<button id="btnJoin"><span class="btn-label">Meedoen <span class="arrow">→</span></span></button></div></div>
+      <div class="card"><h2>Nieuwe competitie</h2><label class="field"><span>Naam van de competitie</span><input id="cname" placeholder="Bv. Tour van de vrienden"></label><label class="field"><span>Naam van je ploeg</span><input id="cteam" placeholder="Naam van je ploeg"></label><div class="field">${colorInputs('c', '#ffd400', '#111111')}</div>${tempoForm}<button id="btnCreate"><span class="btn-label">Competitie aanmaken <span class="arrow">→</span></span></button></div>
     </div>
-  </div>`;
+  </div>`, 'home');
   bindTempo();
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!confirm('Competitie "' + b.dataset.name + '" stopzetten en verwijderen? Alles gaat verloren, ook voor de andere spelers.')) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { alert(err.message); } });
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
@@ -150,7 +150,7 @@ const stateKey = s => [s.comp.status, s.comp.stage_no, s.game && s.game.draft &&
 
 async function openComp(id, keepTab) {
   ONLINE.compId = id;
-  if (!ONLINE.state || ONLINE.state.comp.id !== id) $('app').innerHTML = '<div class="card">Laden…</div>';
+  if (!ONLINE.state || ONLINE.state.comp.id !== id) paint('<div class="loading"><span></span></div>', 'loading');
   let s;
   try { s = await api('state', { id }, 'GET'); } catch (e) { $('app').innerHTML = `<div class="err">${esc(e.message)}</div><a href="#/">Terug</a>`; return; }
   const changed = !ONLINE.state || stateKey(ONLINE.state) !== stateKey(s);
@@ -161,7 +161,7 @@ async function openComp(id, keepTab) {
   else {
     G = hydrate(s);
     if (changed) {
-      SUGG = null; OPEN_REACT = null;
+      SUGG = null; OPEN_REACT = null; OPEN_RIDER = null; ONLINE.savedTxt = '';
       PLAN = s.myPlan ? normalize(JSON.parse(JSON.stringify(s.myPlan))) : null;
       PREV = s.prevPlan || null;
       const real = G.stages ? G.stages.filter(x => !x.rest) : [];
@@ -227,43 +227,98 @@ function tickClock() {
 }
 function playersChips() {
   const s = ONLINE.state; if (!s) return '';
-  return s.players.slice().sort((a, b) => (b.ready - a.ready) || a.name.localeCompare(b.name)).map(p => `<span class="chip ${p.ready ? 'ready' : p.hasPlan ? 'plan' : ''}" title="${p.ready ? 'klaar' : p.hasPlan ? 'plan opgeslagen' : 'nog geen plan'}">${p.ready ? '✓ ' : p.hasPlan ? '✎ ' : ''}${p.team != null && G ? teamTag(p.team) : esc(p.name)}${p.me ? ' (jij)' : ''}</span>`).join('');
+  return s.players.slice().sort((a, b) => (b.ready - a.ready) || a.name.localeCompare(b.name)).map(p => `<span class="chip ${p.ready ? 'ready' : p.hasPlan ? 'busy' : ''}" title="${p.ready ? 'ingediend' : p.hasPlan ? 'bezig' : 'nog niets'}"><span class="dot"></span>${p.team != null && G ? teamTag(p.team) : esc(p.name)}${p.me ? ' <span class="mut">(jij)</span>' : ''}</span>`).join('');
 }
-function updateStatusBits() { const el = document.getElementById('chips'); if (el) el.innerHTML = playersChips(); tickClock(); }
+const andList = a => a.length <= 1 ? a.join('') : a.length === 2 ? a.join(' en ') : a.slice(0, 2).join(', ') + ' en ' + (a.length - 2) + ' andere' + (a.length > 3 ? 'n' : '');
+// wat de hoofdknop zegt: indienen, of na het indienen op wie we nog wachten
+function readyLabel() {
+  const s = ONLINE.state, others = s.players.filter(p => !p.me && !p.ready).map(p => esc(p.name));
+  if (!s.myReady) return 'Plan indienen <span class="arrow">→</span>';
+  return `<span class="waitdot"></span>${others.length ? 'Wachten op ' + andList(others) : s.comp.deadline ? 'Klaar · rit vertrekt straks' : 'Rit vertrekt'}`;
+}
+function updateStatusBits() {
+  const el = document.getElementById('chips'); if (el) el.innerHTML = playersChips();
+  const b = $('btnReady'); if (b && ONLINE.state.myReady) { const l = b.querySelector('.btn-label'), nw = readyLabel(); if (l && l.innerHTML !== nw) l.outerHTML = `<span class="btn-label">${nw}</span>`; }
+  tickClock();
+}
 
-// statusbalk boven de tabs tijdens de ronde
+// statusbalk boven de tabs tijdens de ronde, zoals een titel op tv
 function statusBarHtml(up) {
-  const s = ONLINE.state, t = s.comp.settings.tempo;
+  const s = ONLINE.state, t = s.comp.settings.tempo, st = up.stage, fam = FAM[st.type];
   const deadline = s.comp.deadline ? new Date(s.comp.deadline) : null;
-  return `<div class="statusbar"><div style="flex:1;min-width:200px"><div class="stage">Etappe ${up.no} · ${SUB_NAME[up.stage.type]}</div><div class="mut">${esc(s.comp.name)} · ritten ${TEMPO_TXT(t)}${deadline ? ' · deadline ' + deadline.toLocaleString('nl-BE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div><div id="chips" class="chips" style="margin-top:6px">${playersChips()}</div></div>
-    <div class="row">${deadline ? `<span class="mut">Start over</span><span class="cd">${fmtLeft(deadline - Date.now())}</span>` : ''}<button class="sec" id="btnSave"><span>Opslaan</span></button><button class="${s.myReady ? 'ok' : ''}" id="btnReady"><span>${s.myReady ? '✓ Klaar' : 'Plan indienen'}</span></button></div></div>`;
+  const dl = deadline ? deadline.toLocaleString('nl-BE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const btns = s.myReady
+    ? `<button class="waiting" id="btnReady" aria-disabled="true"><span class="btn-label">${readyLabel()}</span></button><button class="sec sm" id="btnEdit"><span class="btn-label">Toch nog wijzigen</span></button>`
+    : `<button id="btnReady"><span class="btn-label">${readyLabel()}</span></button><div class="saved" id="saved">${ONLINE.savedTxt || (s.myPlan ? 'Concept bewaard' : 'Wijzigingen worden vanzelf bewaard')}</div>`;
+  return `<div class="racebar"><div class="no"><small>Etappe</small><b>${up.no}</b></div>
+    <div class="mid"><div class="title"><h1>${SUB_NAME[st.type]}</h1><span class="pill ${fam}">${st.km} km</span><span class="mut">${weatherTxt(st.weather)}</span></div>
+      <div class="meta">${esc(s.comp.name)} · ritten ${TEMPO_TXT(t)}${dl ? ' · deadline ' + dl : ''}</div><div id="chips" class="chips">${playersChips()}</div></div>
+    <div class="act">${deadline ? `<div class="clock"><small>${t && t.mode === 'ready' ? 'Uiterlijk over' : 'Vertrek over'}</small><span class="cd">${fmtLeft(deadline - Date.now())}</span></div>` : ''}<div class="btns">${btns}</div></div></div>`;
+}
+function bindStatusBar() {
+  const b = $('btnReady'), e = $('btnEdit');
+  if (b) b.onclick = () => { if (!ONLINE.state.myReady) submitPlan(true); };
+  if (e) e.onclick = unsubmit;
+  tickClock();
+}
+// ook als het plan-tabblad nog niet open was: dan geldt het voorstel van de assistent
+const planJson = () => { normalize(defaultPlan()); return JSON.parse(JSON.stringify(PLAN, (k, v) => v instanceof Set ? [...v] : v)); };
+// automatisch bewaren als concept: zo gaat er nooit iets verloren, en zien de anderen dat je bezig bent
+function setSaved(t) { ONLINE.savedTxt = t; const el = $('saved'); if (el) el.textContent = t; }
+function planChanged() {
+  const s = ONLINE.state; if (!s || s.myReady || s.comp.status !== 'tour') return;
+  setSaved('Bewaren…');
+  clearTimeout(ONLINE.saveT);
+  ONLINE.saveT = setTimeout(() => { ONLINE.saving = autoSave().finally(() => ONLINE.saving = null); }, 1200);
+}
+async function autoSave() {
+  const s = ONLINE.state; if (!s || s.myReady || !PLAN) return;
+  const up = upcomingStage(G); if (!up) return;
+  try { const plan = planJson(); await api('plan', { id: ONLINE.compId, stageNo: up.no, plan, ready: false }); s.myPlan = plan; setSaved('Concept bewaard'); }
+  catch (e) { setSaved('Niet bewaard'); if (/al gereden|niet gekoerst/.test(e.message)) openComp(ONLINE.compId, true); }
 }
 async function submitPlan(ready) {
   const up = upcomingStage(G);
+  clearTimeout(ONLINE.saveT);
+  if (ONLINE.saving) await ONLINE.saving.catch(() => { });
+  const b = $('btnReady');
+  if (b && ready) { b.classList.add('waiting'); b.innerHTML = '<span class="btn-label"><span class="waitdot"></span>Indienen…</span>'; }
   try {
-    const plan = JSON.parse(JSON.stringify(PLAN, (k, v) => v instanceof Set ? [...v] : v));
+    const plan = planJson();
     await api('plan', { id: ONLINE.compId, stageNo: up.no, plan, ready });
-    ONLINE.state.myReady = ready; ONLINE.state.myPlan = plan;
-    toast(ready ? 'Plan ingediend' : 'Plan opgeslagen');
+    ONLINE.state.myReady = ready; ONLINE.state.myPlan = plan; ONLINE.savedTxt = '';
+    OPEN_RIDER = null; OPEN_REACT = null;
+    toast(ready ? 'Plan ingediend' : 'Plan bewaard');
     openComp(ONLINE.compId, true);
-  } catch (e) { alert(e.message); }
+  } catch (e) { alert(e.message); openComp(ONLINE.compId, true); }
+}
+// terug naar "bezig": kan zolang de rit niet vertrokken is
+async function unsubmit() {
+  const up = upcomingStage(G), b = $('btnEdit');
+  if (b) b.innerHTML = '<span class="btn-label"><span class="waitdot"></span>Even geduld…</span>';
+  try {
+    await api('plan', { id: ONLINE.compId, stageNo: up.no, plan: ONLINE.state.myPlan || planJson(), ready: false });
+    ONLINE.state.myReady = false; ONLINE.savedTxt = 'Je bent terug bezig';
+    toast('Je kan je plan weer aanpassen');
+  } catch (e) { toast(/al gereden/.test(e.message) ? 'Te laat: de rit is al vertrokken' : e.message); }
+  openComp(ONLINE.compId, true);
 }
 
 // ---------- lobby ----------
 function renderLobby(s) {
   const link = location.origin + location.pathname + '#/join/' + s.comp.code;
   const t = s.comp.settings.tempo || {};
-  let h = `<div class="hero"><div class="mut">Competitie</div><h1>${esc(s.comp.name)}</h1><div class="row" style="margin-top:10px"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span>Kopieer uitnodigingslink</span></button></div><div class="mut" style="margin-top:6px">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per pick in de draft</div></div>`;
-  h += `<div class="grid"><div class="card"><h2>Spelers (${s.players.length}/20)</h2>${s.players.map(p => `<div style="padding:4px 0">${kit(p.color, p.color2)}${esc(p.name)}${p.me ? ' <span class="mut">(jij)</span>' : ''}</div>`).join('')}<div class="mut" style="margin-top:8px">De overige ${20 - s.players.length} ploegen worden AI-ploegen. Wie zijn plan niet indient, laat zijn assistent-ploegleider rijden.</div>`;
-  h += s.comp.owner ? `<div style="margin-top:12px"><button id="btnStart"><span>Start de draft</span></button></div>` : '<div class="mut" style="margin-top:12px">Wacht tot de maker de draft start.</div>';
+  let h = `<div class="hero"><div class="eyebrow">Competitie · wacht op start</div><h1>${esc(s.comp.name)}</h1><div class="row mt12"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span class="btn-label">Uitnodigingslink kopiëren</span></button></div><div class="lead">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per pick in de draft</div></div>`;
+  h += `<div class="grid"><div class="card"><h2>Spelers <span class="mut">${s.players.length} van 20</span></h2><div class="players">${s.players.map(p => `<div class="pl">${kit(p.color, p.color2, true)}<div><b>${esc(p.name)}</b>${p.me ? ' <span class="mut">(jij)</span>' : ''}</div></div>`).join('')}</div><div class="help">De overige ${20 - s.players.length} ploegen worden AI-ploegen. Wie zijn plan niet indient, laat zijn assistent-ploegleider rijden.</div>`;
+  h += s.comp.owner ? `<button class="mt16" id="btnStart"><span class="btn-label">Start de draft <span class="arrow">→</span></span></button>` : '<div class="help mt12">Wacht tot de maker de draft start.</div>';
   h += '</div>';
-  if (s.comp.owner) h += `<div class="card"><h2>Instellingen</h2>${tempoFields(t)}<div class="row" style="margin-top:8px"><label class="mut">Tijd per pick <input id="pm" type="number" value="${s.comp.settings.pickMinutes}"> min</label><button class="sec" id="btnSet"><span>Bewaren</span></button></div></div>`;
   const me = s.players.find(p => p.me);
-  h += `<div class="card"><h2>Jouw ploeg</h2><div class="row"><input id="myName" value="${esc(me.name)}" style="flex:1" maxlength="30">${colorInputs('m', me.color || '#2f7bff', me.color2)}</div><div id="colWarn" class="colorwarn" style="margin-top:6px"></div><div class="row" style="margin-top:8px"><span id="myKit">${kit(me.color, me.color2, true)}</span><button class="sec" id="btnTeam"><span>Bewaren</span></button></div><div class="mut" style="margin-top:8px">De AI-ploegen hebben vaste kleuren. Lijkt er een te hard op die van een speler, dan krijgt die AI-ploeg een andere kleur.</div></div>`;
+  h += `<div class="card"><h2>Jouw ploeg</h2><label class="field"><span>Ploegnaam</span><input id="myName" value="${esc(me.name)}" maxlength="30"></label><div class="row between">${colorInputs('m', me.color || '#2f7bff', me.color2)}<span id="myKit">${kit(me.color, me.color2, true)}</span></div><div id="colWarn" class="colorwarn mt6"></div><button class="sec mt12" id="btnTeam"><span class="btn-label">Bewaren</span></button><div class="help">De AI-ploegen hebben vaste kleuren. Lijkt er een te hard op die van een speler, dan krijgt die AI-ploeg een andere kleur.</div></div>`;
+  if (s.comp.owner) h += `<div class="card"><h2>Instellingen</h2>${tempoFields(t)}<label class="field"><span>Tijd per pick (minuten)</span><input id="pm" type="number" value="${s.comp.settings.pickMinutes}"></label><button class="sec" id="btnSet"><span class="btn-label">Bewaren</span></button></div>`;
   h += '</div>';
-  if (s.comp.owner) h += `<div class="row" style="margin-bottom:8px"><button class="sec" id="btnReroll"><span>🎲 Nieuw parcours</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
+  if (s.comp.owner) h += `<div class="row mb12"><button class="sec" id="btnReroll"><span class="btn-label">Nieuw parcours loten</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
   h += courseHtml(s.course, false);
-  $('app').innerHTML = h;
+  paint(h, 'lobby' + s.comp.id);
   if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { alert(e.message); } };
   const checkCol = () => { const c = $('mc1').value, near = s.players.filter(p => !p.me && p.color && colorDistC(p.color, c) < 120); $('colWarn').textContent = near.length ? 'Lijkt sterk op de kleur van ' + near.map(p => p.name).join(', ') + '.' : ''; $('myKit').innerHTML = kit(c, $('mc2').value, true); };
   $('mc1').oninput = checkCol; $('mc2').oninput = checkCol; checkCol();

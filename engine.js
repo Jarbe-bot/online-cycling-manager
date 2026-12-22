@@ -23,6 +23,8 @@ const DEFAULT_CONFIG = {
   komThreatMargin: 25, // een vluchter met minder dan 25 bergpunten achterstand bedreigt de bollentrui   // de ploeg van het geel jaagt pas als een vluchter op minder dan 10 minuten staat (of als de kopman de rit wil)
   luck: { badDay: 0.025, puncture: { F: 0.01, H: 0.015, M: 0.01, C: 0.07, TT: 0.01 }, crash: { F: 0.012, H: 0.01, M: 0.008, C: 0.03, TT: 0.003 } },
   exhaustion: [[8, 0.35], [15, 0.10], [25, 0.03]], // opgavekans bij stamina onder deze grens
+  chasedGap: [20, 150], // v2: wordt de vlucht achtervolgd en haalt ze het toch, dan is de voorsprong klein (s)
+  aiRest: 24, // v2: AI-renners onder deze stamina sparen zich (groupetto), behalve de kopman
   leaderEffort: 5,     // extra verbruik voor een kopman die vooraan finisht in heuvels en bergen
   isolation: { H: 0.08, M: 0.20, C: 0.05 }, // max. prestatieverlies voor een kopman zonder steun
   isolationNeed: 2.0,
@@ -417,11 +419,14 @@ function planTeam(team, p, stageIdx, state, cfg) {
     if (sprinter && (g.green || sprinter.st.SPR > 0.75)) setProt(sprinter, g.allIn ? 1 : g.green ? 3 : 2, flatF);
     sendVlucht(null, g.green ? 0.1 : 0.25);
   }
+  // v2: wie leeg is, spaart zich, ook als hij als knecht was ingedeeld
+  if (cfg.aiRest) alive.forEach(r => { const x = roles[r.id]; if (x.role === 'knecht' && !x.defend && r.stamina < cfg.aiRest) roles[r.id] = { role: 'grup' }; });
   // overige renners: steun voor de belangrijkste kopman (max 4 telt mee), moe in de bergen naar de groupetto
   const main = alive.find(r => roles[r.id].role === 'kopman');
   alive.forEach(r => {
     if (!free(r)) return;
     if (p === 'M' && r.stamina < 45) { roles[r.id] = { role: 'grup' }; return; }
+    if (cfg.aiRest && r.stamina < cfg.aiRest) { roles[r.id] = { role: 'grup' }; return; }
     if (main) { const n = alive.filter(x => roles[x.id].protect === main.id).length; roles[r.id] = { role: 'knecht', protect: main.id, pos: n + 1 }; }
   });
   return roles;
@@ -754,6 +759,12 @@ function simStage(state, stageNo, sub, detail) {
   const spread = (cfg.spread || {})[sub] * hard * (p === 'TT' ? 1 : 0.6 + 0.4 * hardness);
   const best = perf[order[0].id];
   let vluchtGap = log.vluchtWon ? 60 + rng() * (p === 'F' ? 120 : 600) : 0;
+  // v2: echt achtervolgd en toch weggebleven? Dan houdt de vlucht maar een klein gat over
+  // v2: achtervolgd voor het klassement? Dan krijgt de best geplaatste vluchter zelden veel meer dan zijn achterstand op geel
+  if (log.vluchtWon && cfg.chasedGap && p !== 'F' && Object.values(mode).includes('chase') && gcLeaderId && state.byId[gcLeaderId]) {
+    const near = Math.min(...vlucht.map(r => r.gcTime)) - state.byId[gcLeaderId].gcTime;
+    vluchtGap = Math.min(vluchtGap, Math.max(cfg.chasedGap[0] + rng() * cfg.chasedGap[1], near - 30 + rng() * 120));
+  }
   // wie het gat controleert, laat de vlucht niet meer tijd pakken dan veilig is voor het klassement
   if (log.vluchtWon && Object.values(mode).includes('control') && gcLeaderId && state.byId[gcLeaderId]) {
     const near = Math.min(...vlucht.map(r => r.gcTime)) - state.byId[gcLeaderId].gcTime;
@@ -1100,7 +1111,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
     }
     const hardTeams = (log.racePlans || []).map((x, i) => [x, i]).filter(([x]) => x === 'hard_vroeg' || x === 'hard_laat');
     if (hardTeams.length) add(`${tl(hardTeams.map(x => x[1]))} ${hardTeams.length > 1 ? 'maakten' : 'maakte'} de koers hard${hardTeams.some(x => x[0] === 'hard_vroeg') ? (p === 'C' ? ' vanaf de eerste kasseistrook' : p === 'M' ? ' vanaf de eerste klim' : ' vanaf de eerste helling') : ' in de finale'}.`, hardTeams.some(x => mineT(x[1])));
-    if (log.hardness != null) add(log.hardness >= 1.2 ? 'Het werd een zware koers: veel knechten moesten vroeg lossen.' : log.hardness <= 0.85 ? 'Het peloton reed lang rustig; alles werd in de finale beslist.' : 'Er werd stevig doorgereden, zonder dat de koers ontplofte.');
+    if (log.hardness != null) add(log.hardness >= 1.2 ? 'Het werd een zware koers: veel knechten moesten vroeg lossen.' : log.hardness <= 0.85 ? (v.length && log.vluchtWon ? 'In het peloton bleef het lang rustig; de vlucht kreeg vrij spel.' : 'Het peloton reed lang rustig; alles werd in de finale beslist.') : 'Er werd stevig doorgereden, zonder dat de koers ontplofte.');
     if (log.echelon) {
       const c = log.echelon.caught.filter(id => ['kopman', 'shadow', 'vrij', 'beschermd'].includes(byId[id].plan.role) || mineR(id));
       add(`In de zijwind brak het peloton in waaiers. ${c.length ? 'In de tweede groep: ' + list(c.slice(0, 6)) + (c.length > 6 ? ' en anderen' : '') + ` (${Math.round(log.echelon.gap)} s verloren).` : 'Alle kopmannen zaten mee vooraan.'}`, c.some(mineR));

@@ -1100,7 +1100,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
     }
     const hardTeams = (log.racePlans || []).map((x, i) => [x, i]).filter(([x]) => x === 'hard_vroeg' || x === 'hard_laat');
     if (hardTeams.length) add(`${tl(hardTeams.map(x => x[1]))} ${hardTeams.length > 1 ? 'maakten' : 'maakte'} de koers hard${hardTeams.some(x => x[0] === 'hard_vroeg') ? (p === 'C' ? ' vanaf de eerste kasseistrook' : p === 'M' ? ' vanaf de eerste klim' : ' vanaf de eerste helling') : ' in de finale'}.`, hardTeams.some(x => mineT(x[1])));
-    if (log.hardness != null) add(log.hardness >= 1.2 ? 'Het werd een zware koers: veel knechten moesten vroeg lossen.' : log.hardness <= 0.85 ? 'Het peloton reed lang rustig; alles werd in de finale beslist.' : 'Er werd stevig doorgereden, zonder dat de koers ontplofte.');
+    if (log.hardness != null) add(log.hardness >= 1.2 ? 'Het werd een zware koers: veel knechten moesten vroeg lossen.' : log.hardness <= 0.85 ? (v.length && log.vluchtWon ? 'In het peloton bleef het lang rustig; de vlucht kreeg vrij spel.' : 'Het peloton reed lang rustig; alles werd in de finale beslist.') : 'Er werd stevig doorgereden, zonder dat de koers ontplofte.');
     if (log.echelon) {
       const c = log.echelon.caught.filter(id => ['kopman', 'shadow', 'vrij', 'beschermd'].includes(byId[id].plan.role) || mineR(id));
       add(`In de zijwind brak het peloton in waaiers. ${c.length ? 'In de tweede groep: ' + list(c.slice(0, 6)) + (c.length > 6 ? ' en anderen' : '') + ` (${Math.round(log.echelon.gap)} s verloren).` : 'Alle kopmannen zaten mee vooraan.'}`, c.some(mineR));

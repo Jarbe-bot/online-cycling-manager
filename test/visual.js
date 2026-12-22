@@ -1,0 +1,68 @@
+// Visuele test: maakt screenshots van alle schermen (desktop en gsm) en test indienen / terug wijzigen.
+// Start eerst: PORT=3123 node test/dev-server.js   Gebruik: node test/visual.js /map/voor/screenshots
+const puppeteer = require('puppeteer-core');
+const BASE = 'http://localhost:3123', out = process.argv[2] || '/tmp/shots';
+const call = async (u, a, input = {}, method = 'POST') => {
+  const r = await fetch(BASE + '/api/game?a=' + a + (method === 'GET' ? '&' + new URLSearchParams(input) : ''), { method, headers: { 'Content-Type': 'application/json', 'x-test-user': u }, body: method === 'GET' ? undefined : JSON.stringify(input) });
+  const j = await r.json(); if (!r.ok) throw new Error(a + ': ' + j.error); return j;
+};
+const simplePlan = team => ({ roles: Object.fromEntries(team.riders.filter(r => !r.out).map((r, i, a) => [r.id, { role: i === 0 ? 'kopman' : 'knecht', protect: i === 0 ? null : a[0].id, pos: i }])), gels: [], work: 'auto' });
+const wait = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  const { id, code } = await call('jarne', 'create', { name: 'Tour van de vrienden', teamName: 'Jarne Racing', color: '#ffd400', color2: '#111111', settings: { tempo: { mode: 'daily', times: ['12:00', '18:00', '21:00'] }, pickMinutes: 60 } });
+  await call('bart', 'join', { code, teamName: 'Bart Cycling', color: '#c8102e', color2: '#ffffff' });
+  await call('pieter', 'join', { code, teamName: 'Pieter Pro Team', color: '#0f766e', color2: '#f8fafc' });
+  let stop = false; const hold = { pieter: true };
+  const bot = async u => { while (!stop) { try { const s = await call(u, 'state', { id }, 'GET'); if (s.comp.status === 'draft' && s.game.turn === s.myTeam) await call(u, 'pick', { id, riderId: s.game.draft.band[0].id }); if (s.comp.status === 'tour' && !s.myReady && !hold[u]) await call(u, 'plan', { id, stageNo: s.comp.stage_no + 1, plan: simplePlan(s.game.teams[s.myTeam]), ready: true }); if (s.comp.status === 'done') return; } catch (e) { } await wait(300); } };
+  bot('bart'); bot('pieter');
+  const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] });
+  const page = await browser.newPage(); await page.setRequestInterception(true); page.on('request', q => q.url().startsWith('http://localhost') ? q.continue() : q.abort());
+  const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('dialog', d => d.accept());
+  const shot = async (n, full) => { await wait(700); await page.screenshot({ path: `${out}/${n}.png`, fullPage: !!full }); };
+  await page.setViewport({ width: 1366, height: 900 });
+  await page.goto(BASE + '/'); await page.evaluate(() => localStorage.setItem('wm-test-user', 'jarne'));
+  await page.goto(BASE + '/?t=1#/'); await page.waitForSelector('.list-comp'); await shot('v01-home');
+  await page.goto(BASE + '/?t=2#/c/' + id); await page.waitForSelector('#btnStart'); await shot('v02-lobby');
+  await page.click('#btnStart');
+  let picks = 0;
+  for (let k = 0; k < 400; k++) {
+    await wait(250);
+    const st = await page.evaluate(() => ONLINE.state && { status: ONLINE.state.comp.status, mine: ONLINE.state.game && ONLINE.state.game.turn === ONLINE.state.myTeam });
+    if (!st) continue; if (st.status !== 'draft') break;
+    if (st.mine) { if (picks === 2) await shot('v03-draft'); await page.click('[data-pick]'); picks++; await wait(500); } else await page.evaluate(() => openComp(ONLINE.compId, true));
+  }
+  await page.waitForSelector('.racebar'); await page.evaluate(() => { TAB = 'plan'; renderStagePlan(); });
+  await shot('v04-plan');
+  await page.click('.rr-head'); await shot('v05-plan-open');
+  await page.click('[data-tab="info"]'); await shot('v07-rit', true);
+  await page.click('[data-tab="pred"]'); await shot('v08-voorspelling');
+  await page.click('[data-tab="plan"]'); await wait(1600); // concept wordt bewaard
+  const saved = await page.evaluate(() => $('saved') && $('saved').textContent);
+  await page.click('#btnReady'); await wait(1200); await page.waitForSelector('#btnEdit'); await shot('v09-ingediend');
+  const label = await page.evaluate(() => $('btnReady').textContent);
+  await page.click('#btnEdit'); await wait(1200);
+  const back = await page.evaluate(() => !ONLINE.state.myReady && !document.querySelector('.plan.locked'));
+  await shot('v10-terug-bezig');
+  await page.click('#btnReady'); await wait(800);
+  hold.pieter = false;
+  for (let k = 0; k < 60; k++) { await wait(500); const no = await page.evaluate(() => ONLINE.state.comp.stage_no); if (no >= 1) break; }
+  await page.waitForSelector('.live'); await wait(3500); await shot('v11-live');
+  await page.click('#liveFast'); await wait(6500); await shot('v12-live-finish');
+  await page.click('#liveSkip'); await shot('v13-uitslag', true);
+  await page.click('[data-tab="stand"]'); await shot('v14-klassementen');
+  // rit 2: een vrijbuiter maken en zijn reactielijst openen
+  await page.evaluate(() => { TAB = 'plan'; renderStagePlan(); window.scrollTo(0, 0); }); await shot('v18-plan-rit2');
+  const rid = await page.evaluate(() => { const r = [...document.querySelectorAll('.rr[data-rr]')][2]; r.querySelector('.rr-head').click(); return +r.dataset.rr; });
+  await wait(500);
+  if (await page.$(`[data-setrole="${rid}:vrij"]`)) { await page.click(`[data-setrole="${rid}:vrij"]`); await wait(400); await page.evaluate(id => document.querySelector(`[data-rr="${id}"]`).scrollIntoView({ block: 'center' }), rid); await shot('v19-vrijbuiter'); }
+  if (await page.$('[data-ropen]')) { await page.click('[data-ropen]'); await shot('v06-reactielijst'); await page.click('#sheetDone'); }
+  // gsm
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await page.waitForSelector('.racebar'); await wait(800);
+  await page.evaluate(() => { TAB = 'plan'; renderStagePlan(); window.scrollTo(0, 0); }); await shot('v15-gsm-plan');
+  await page.evaluate(() => { document.querySelector('.rr-head').click(); }); await wait(500);
+  await page.evaluate(() => document.querySelector('.rr.open').scrollIntoView()); await shot('v16-gsm-renner');
+  await page.evaluate(() => { TAB = 'res'; renderStagePlan(); window.scrollTo(0, 0); }); await shot('v17-gsm-uitslag');
+  console.log('concept:', saved, '| knop na indienen:', label.trim(), '| terug bezig:', back, '| fouten:', errors.length ? errors : 'geen');
+  stop = true; await browser.close(); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
