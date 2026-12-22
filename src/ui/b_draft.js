@@ -13,7 +13,7 @@ function renderDraft() {
   const taken = d.log.filter(x => x.round === d.round);
   h += draftOrderHtml();
   h += `<div class="card"><h2>${myTurn ? 'Kies je renner' : 'Beschikbare renners'} <span class="mut">pick ${d.pick + 1} van ${d.per}</span></h2><div class="mut mb8">${info}</div>
-    <div class="row between mb12"><span class="mut">Scores 0–99: beter dan zoveel procent van het peloton. 🤝 = ploegmaat van iemand in je ploeg (helpt ${Math.round(G.cfg.chem * 100)}% beter als knecht).</span><label class="mut row">Sorteer <select id="sort"><option value="spec">algemene waarde</option>${STATS.map(s => `<option value="${s[0]}"${SORT === s[0] ? ' selected' : ''}>${s[1]}</option>`).join('')}</select></label></div><div class="packs">`;
+    <div class="row between mb12"><span class="mut">Scores 0–99: beter dan zoveel procent van het peloton. 🤝 = ploegmaat van iemand in je ploeg (helpt ${Math.round(G.cfg.chem * 100)}% beter als knecht).<br>${statLegend()}</span><label class="mut row">Sorteer <select id="sort"><option value="spec">algemene waarde</option>${STATS.map(s => `<option value="${s[0]}"${SORT === s[0] ? ' selected' : ''}>${s[1]}</option>`).join('')}</select></label></div><div class="packs">`;
   sorted.forEach(r => {
     const mates = mine.filter(m => m.realTeam && m.realTeam === r.realTeam);
     h += `<div class="rider cat-${r.cat}${mates.length ? ' chem' : ''}${myTurn ? '' : ' locked'}" data-pick="${r.id}"><span class="pickcta">Kies →</span><b>${esc(r.name)}</b><div class="mut">${CATN[r.cat]} · ${esc(r.realTeam || '')}</div>${mates.length ? `<div class="chem-note">🤝 Ploegchemie met ${mates.map(m => esc(m.name)).join(', ')}</div>` : ''}<div class="small mt4">Sterk in: ${strongIn(r)}</div>${statBlock(r)}</div>`;

@@ -171,7 +171,7 @@ function planHtml(up) {
   let h = `<div class="plan${locked ? ' locked' : ''}"><div class="plan-main">`;
   if (locked) h += `<div class="locked-note"><span class="waitdot c-grn"></span><div><b>Je plan is ingediend.</b> Toch nog iets veranderen? Tik bovenaan op <b>Wijzigen</b>. Dat kan zolang de rit niet vertrokken is.</div></div>`;
   h += `<div class="card"><h2>Formatie</h2>${formationHtml(ctx)}</div>`;
-  h += `<div class="row between mb8"><span class="sub-h m0">Opstelling</span><span class="mut">Tik op een renner om zijn rol te kiezen</span></div><div class="roster">${t.riders.map(r => riderRow(r, R[r.id] || {}, ctx)).join('')}</div>`;
+  h += `<div class="row between mb8"><span class="sub-h m0">Opstelling</span><span class="mut">Tik op een renner om zijn rol te kiezen</span></div>${statLegend()}<div class="roster">${t.riders.map(r => riderRow(r, R[r.id] || {}, ctx)).join('')}</div>`;
   h += `</div><div class="plan-side">${assistantCard(up, fam)}${tacticsHtml(ctx)}</div></div>`;
   return h;
 }

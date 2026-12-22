@@ -46,10 +46,10 @@ const JERSEY = {
 const STAT_COL = { GC: '#1fb35a', CLB: '#ff5d8f', HIL: '#b392ff', SPR: '#ffd31a', CLS: '#d49a4a', TT: '#5aa2ff' };
 function miniStats(r, sub) {
   const hot = STAT_FOR[sub] || [];
-  return '<div class="ministats">' + STATS.map(([k, l]) => `<span class="${hot.includes(k) ? 'hot' : ''}" title="${l}"><i>${STAT_SHORT[k]}</i><b style="color:${STAT_COL[k]}">${r.pct[k]}</b></span>`).join('') + '</div>';
+  return '<div class="ministats">' + STATS.map(([k, l]) => `<span class="${hot.includes(k) ? 'hot' : ''}" title="${l}: ${STAT_HELP[k]}"><i>${STAT_SHORT[k]}</i><b style="color:${STAT_COL[k]}">${r.pct[k]}</b></span>`).join('') + '</div>';
 }
 function statBlock(r) {
-  return '<div class="stats">' + STATS.map(([k, l]) => `<div>${l} <b class="fr">${r.pct[k]}</b><div class="bar"><div style="transform:scaleX(${r.pct[k] / 100});background:${STAT_COL[k]}"></div></div></div>`).join('') + '</div>';
+  return '<div class="stats">' + STATS.map(([k, l]) => `<div title="${STAT_HELP[k]}">${l} <b class="fr">${r.pct[k]}</b><div class="bar"><div style="transform:scaleX(${r.pct[k] / 100});background:${STAT_COL[k]}"></div></div></div>`).join('') + '</div>';
 }
 const stamCol = v => v >= 70 ? '#1fb35a' : v >= 45 ? '#f2c21b' : v >= 25 ? '#ff8a1f' : '#e3322b';
 function stamBar(v) { return `<span class="stam" title="Stamina"><span class="track"><div style="width:${Math.max(2, v)}%;background:${stamCol(v)}"></div></span>${Math.round(v)}</span>`; }
@@ -90,3 +90,7 @@ function askDialog({ title, body = '', ok = 'OK', cancel = 'Annuleren', danger =
   });
 }
 const notify = (msg, title = 'Dat lukte niet') => askDialog({ title, body: esc(msg), ok: 'OK', cancel: '' });
+// korte uitleg bij de zes stats
+function statLegend() {
+  return `<details class="legend"><summary>Wat betekenen de stats?</summary><div class="legend-grid">${STATS.map(([k, l]) => `<div><b style="color:${STAT_COL[k]}">${STAT_SHORT[k]}</b> <b>${l}</b><span>${STAT_HELP[k]}</span></div>`).join('')}</div></details>`;
+}
