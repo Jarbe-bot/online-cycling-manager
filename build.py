@@ -1,6 +1,8 @@
 # Bouwt index.html uit src/ui.js (het spel) + src/shell.js (online laag) en kopieert style.css en de engine.
 # Gebruik: python3 build.py
-import shutil, pathlib
+import shutil, pathlib, datetime, zoneinfo
+STAMP = datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Brussels')).strftime('%d/%m %H:%M')  # versie, zichtbaar onderaan de pagina
+V = datetime.datetime.now().strftime('%y%m%d%H%M')  # tegen een oude versie in de cache van de browser
 here = pathlib.Path(__file__).parent
 sim = here.parent / 'sim'
 if (sim / 'engine.js').exists():
@@ -18,7 +20,7 @@ html = f"""<!DOCTYPE html>
 <meta name="theme-color" content="#0b0c0e">
 <title>Wielermanager</title>
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css?v={V}">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -29,8 +31,9 @@ html = f"""<!DOCTYPE html>
 <body>
 <header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>
 <main id="app"><div class="loading"><span></span></div></main>
+<footer class="build">Versie {STAMP}</footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/engine.js"></script>
+<script src="/engine.js?v={V}"></script>
 <script>
 {ui}
 {shell}

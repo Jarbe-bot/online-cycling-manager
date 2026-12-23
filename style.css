@@ -701,3 +701,6 @@ tr.newrow td { animation:newrow 1.8s var(--ease) both; }
 .bb-r.atk i { color:var(--acc); }
 .bb-r.drop { opacity:.45; text-decoration:line-through; text-decoration-color:rgba(255,255,255,.35); }
 @keyframes atkpulse { to { box-shadow:0 0 0 3px rgba(255,211,26,.22); } }
+
+/* versie onderaan: zo zie je meteen of de nieuwste versie online staat */
+.build { text-align:center; padding:24px 0 32px; font-size:11px; letter-spacing:.6px; color:var(--mut); opacity:.6; }
