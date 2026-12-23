@@ -1078,7 +1078,7 @@ const TAC_NAME = {
 function buildStory(g, log, prevGc, viewer = g.human) {
   const { byId, teams } = g, p = log.profile, out = [];
   const nm = id => byId[id].name, tn = ti => teams[ti].name, mineR = id => byId[id].teamIdx === viewer, mineT = ti => ti === viewer;
-  const add = (txt, me) => out.push({ t: txt, me: !!me });
+  const add = (txt, me, tz) => out.push(tz ? { t: txt, me: !!me, tz } : { t: txt, me: !!me });
   const list = ids => { const n = ids.map(nm); return n.length <= 1 ? n.join('') : n.slice(0, -1).join(', ') + ' en ' + n[n.length - 1]; };
   const tl = tis => { const n = tis.map(tn); return n.length <= 1 ? n.join('') : n.slice(0, -1).join(', ') + ' en ' + n[n.length - 1]; };
   const W = log.weather || {};
@@ -1132,7 +1132,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
       else if (g >= 2) out = `, maar kwam niet weg uit zijn groep (${i + 1}e op ${fmtS(F[i].gap)})`;
       else out = `, maar zat er nadien door (${i + 1}e op ${fmtS(F[i].gap)})`;
       told.add(a.id);
-      add(`${t}${out}.${re}`, mineR(a.id) || a.followers.some(mineR) || a.dropped.some(mineR));
+      add(`${t}${out}.${re}`, mineR(a.id) || a.followers.some(mineR) || a.dropped.some(mineR), out ? `${t}.${re}` : null);
     });
     // hoe de rit beslist werd, volgens de tijden
     if (p !== 'F') {

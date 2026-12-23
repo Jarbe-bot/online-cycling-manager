@@ -1,10 +1,11 @@
 // Meet de spelwaarde van elke renner: gemiddelde managerpunten over veel gesimuleerde rondes.
+// v10 en later: node data/waarde.js 400 engines/v10.js riders-v10.json (meet met de nieuwe motor, laat riders-v6.json ongemoeid)
 // Gebruik: maak de lijst met bouw_renners.py, kopieer die naar riders-v6.json, en voer dan uit: node data/waarde.js [aantal rondes]
 // Dat voegt aan elke renner in riders-v6.json het veld ev toe (riders-v3.json blijft ongemoeid voor lopende spellen).
 // De sets in de draft (motor v6) worden met deze waarde samengesteld. Op de kaarten wordt ze niet getoond.
 const path = require('path'), fs = require('fs');
-const E = require(path.join(__dirname, '../engines/v5.js'));
-const src = path.join(__dirname, '../riders-v6.json'), out = path.join(__dirname, '../riders-v6.json');
+const E = require(path.join(__dirname, '..', process.argv[3] || 'engines/v5.js')); // met welke motor gemeten wordt
+const src = path.join(__dirname, '../riders-v6.json'), out = path.join(__dirname, '..', process.argv[4] || 'riders-v6.json');
 const R = JSON.parse(fs.readFileSync(src, 'utf8'));
 const N = +process.argv[2] || 400, sum = {}, cnt = {};
 for (let s = 0; s < N; s++) {

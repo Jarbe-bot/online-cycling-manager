@@ -48,7 +48,7 @@ function runLive(s, onDone) {
   // een kopgroep uit de uitslag: wie samen (binnen 15") voor de rest aankwam, met minstens 15" voorsprong
   // groepen uit de uitslag: wie samen aankwam; het peloton is de grootste groep, de rest rijdt ervoor of erachter
   const GR = isTT ? null : groupsOf(s, st, km), sel = GR && !won ? GR.sel : null;
-  const growAt = (x, pp) => Math.min(1, Math.max(0, (pp * km - x.from) / Math.max(1, km - x.from)));
+  const growAt = (x, pp) => Math.min(1, Math.max(0, (pp * km - x.from) / Math.max(1, x.span || km - x.from)));
   const selAt = pp => !sel ? 0 : sel.lead * growAt(sel, pp); // voorsprong van de kop op het peloton
   // volgende punt van betekenis op het parcours
   const marks = [];
@@ -103,6 +103,7 @@ function runLive(s, onDone) {
       el.classList.toggle('hide', !on);
       if (on) { const x = Math.max(0, Math.min(1, pp + Math.max(-0.25, d / 3600 * 42 * 3 / km))); el.style.left = (x * 100) + '%'; el.classList.toggle('end', x > 0.93); }
     });
+    laneGroups();
     if (zoom && pp >= startP) { if (!zoomOn) { zoomOn = true; $('liveProf') && $('liveProf').classList.add('zoomed'); } zoom.update(pp); }
     if ($('liveGap')) $('liveGap').innerHTML = sg >= 4 && (g == null || (g < 5 && pp > 0.5)) ? `<span>${sel.n === 1 ? 'Solo' : 'Kopgroep · ' + sel.n}</span><b>${fmtT(sg)}</b>` : g == null ? '' : g < 5 && pp > 0.5 ? '<span>Vlucht</span><b>ingelopen</b>' : `<span>Kop · ${s.vlucht.length}</span><b>${fmtT(g)}</b>`;
     while (shown < ev.length && ev[shown].p <= p) {
@@ -125,6 +126,19 @@ function runLive(s, onDone) {
 // die naar de meet rijden; hoe dichter bij de streep, hoe meer de echte verschillen zichtbaar worden
 // groepen uit de uitslag (wie binnen 15" van elkaar aankwam). Het peloton is de grootste groep. Wanneer een groep loskwam,
 // kent de motor niet: voor groepen vooraan een geslaagde aanval, anders de laatste klim of het slot; wie achterop raakte, op de eerste zware klim
+// groepslabels op rijen boven het profiel: elk label op de hoogste vrije rij, zodat ze elkaar niet bedekken (wie al een rij had, houdt die zolang ze vrij is)
+function laneGroups() {
+  const box = $('liveProf'); if (!box) return;
+  const W = box.clientWidth || 1000, lanes = [];
+  const els = [...box.querySelectorAll('.grp')].filter(e => !e.classList.contains('hide') && !e.closest('.livezoom'));
+  const span = e => { const x = parseFloat(e.style.left || '0') / 100 * W, w = (e.querySelector('span') || e).offsetWidth + 6; return e.classList.contains('end') ? [x - w, x] : [x - w / 2, x + w / 2]; };
+  const free = (l, sp) => !(lanes[l] || []).some(o => sp[0] < o[1] && sp[1] > o[0]);
+  els.sort((a, b) => parseFloat(b.style.left || 0) - parseFloat(a.style.left || 0)).forEach(e => {
+    const sp = span(e); let l = e.dataset.lane != null && free(+e.dataset.lane, sp) ? +e.dataset.lane : 0;
+    if (!free(l, sp)) { l = 0; while (!free(l, sp)) l++; }
+    (lanes[l] = lanes[l] || []).push(sp); e.dataset.lane = l; e.style.setProperty('--lane', l);
+  });
+}
 function groupsOf(s, st, km) {
   const F = s.full || [], cl = [];
   F.forEach((x, i) => { if (!i || (x.gap || 0) - (F[i - 1].gap || 0) >= 15) cl.push({ ids: [], t: x.gap || 0 }); cl[cl.length - 1].ids.push(x.id); });
@@ -135,14 +149,19 @@ function groupsOf(s, st, km) {
   const hard = climbs.filter(c => ['HC', '1', '2'].includes(c[1])).map(c => c[0]);
   const aheadFrom = ids => { const atk = (s.attacks || []).filter(a => a.ok && a.at && ids.includes(a.id)).map(a => a.at); return atk.length ? Math.min(...atk) : lastClimb != null && lastClimb > km * 0.5 ? lastClimb - 3 : km * (s.sub === 'C' ? 0.75 : 0.85); };
   const behindFrom = j => hard.length ? (j === cl.length - 1 ? hard[0] - 5 : hard[hard.length - 1] - 4) : km * (j === cl.length - 1 ? 0.55 : 0.8);
-  cl.forEach((c, j) => { c.n = c.ids.length; c.rel = c.t - cl[P].t; c.from = Math.max(0, Math.min(km - 3, j < P ? aheadFrom(c.ids) : behindFrom(j))); });
+  // waaiers: wie in de tweede waaier zat, verloor zijn tijd al halfweg (daar staat het ook in het verslag), en dat gat ging snel open
+  const ech = new Set((s.echelon && s.echelon.caught) || []);
+  cl.forEach((c, j) => { c.n = c.ids.length; c.rel = c.t - cl[P].t; c.from = Math.max(0, Math.min(km - 3, j < P ? aheadFrom(c.ids) : behindFrom(j)));
+    if (j > P && ech.size && c.ids.filter(id => ech.has(id)).length >= c.n / 2) { c.from = 0.42 * km; c.span = 0.12 * km; c.waaier = true; } });
   const nm = c => c.n === 1 ? shortName(G.byId[c.ids[0]].name) : null;
   const show = [];
   if (P > 0) { const c = cl[0]; show.push(Object.assign(c, { cls: 'sel', lvl: 0, label: nm(c) || (P === 1 ? 'Kopgroep · ' : 'Kop · ') + c.n })); }
   if (P > 1) { const c = cl[P - 1]; show.push(Object.assign(c, { cls: 'sel2', lvl: 1, label: nm(c) || 'Groep · ' + c.n })); }
-  const backLabel = (c, last) => last && c.n >= 8 && c.rel > 480 ? 'Gruppetto · ' + c.n : nm(c) || (last && P < cl.length - 2 ? 'Achter · ' : 'Groep · ') + c.n;
+  const backLabel = (c, last) => c.waaier ? 'Tweede waaier · ' + c.n : last && c.n >= 8 && c.rel > 480 ? 'Gruppetto · ' + c.n : nm(c) || (last && P < cl.length - 2 ? 'Achter · ' : 'Groep · ') + c.n;
   if (P < cl.length - 1) { const c = cl[P + 1]; show.push(Object.assign(c, { cls: 'back', lvl: 0, label: backLabel(c, P + 1 === cl.length - 1) })); }
   if (P < cl.length - 2) { const c = cl[cl.length - 1]; show.push(Object.assign(c, { cls: 'back', lvl: 1, label: backLabel(c, true) })); }
+  const w = cl.find(c => c.waaier); // de tweede waaier altijd tonen
+  if (w && !show.includes(w)) { const k = show.map(x => x.cls).lastIndexOf('back'); const e = Object.assign(w, { cls: 'back', lvl: k >= 0 ? show[k].lvl : 0, label: backLabel(w, false) }); if (k >= 0 && show.filter(x => x.cls === 'back').length >= 2) show[k] = e; else show.push(e); }
   const sel = P > 0 ? { ids: cl[0].ids, n: cl[0].n, gap: Math.min(600, cl[1].t - cl[0].t), lead: Math.min(900, -cl[0].rel), from: cl[0].from } : null;
   return { show, pelLabel: 'Peloton · ' + cl[P].n, sel };
 }

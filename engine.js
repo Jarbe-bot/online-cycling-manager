@@ -32,6 +32,8 @@ const DEFAULT_CONFIG = {
   wheel: { share: 0.8, p: 0.55, posW: 0.8, minSpr: 0.75 }, // v8: wiel zoeken in een massasprint
   vluchtMax: { F: 6, C: 10, H: 18, HU: 14, M: 26, MU: 22 },
   missFallback: { cost: 3 }, // v9
+  strengthBy: 'ev', // v10: verwachtingsfactor volgens ploegwaarde (teamValue), niet meer volgens de losse renners
+  greenBreak: { chance: 0.2, minHil: 0.6 }, // v10: sprinters in een heuvelvlucht alleen als ze een beetje kunnen klimmen
   extraVlucht: { F: [0.25], C: [0.35], H: [0.5, 0.2], M: [0.8, 0.5, 0.25] }, // v9: kansen op extra vluchters per AI-ploeg // v8: hoeveel renners er hoogstens in de vlucht mogen
   isolationStamina: 0.4,                     // tot 40% extra staminaverbruik voor een kopman zonder steun (zelf gaten dichtrijden)
   leaderControl: 0.5,                        // aandeel kopwerk dat de ploeg van het geel ook zonder vlucht moet doen (heuvel, berg, kasseien)
@@ -506,7 +508,7 @@ function planTeam(team, p, stageIdx, state, cfg) {
   const sendVlucht = (pred, chance) => {
     if (rng() > chance) return;
     const v = by(r => rouleur(r) * staminaMult(r.stamina) + (g.kom && (p === 'M' || p === 'H') ? r.st.CLB * 0.6 : 0))
-      .find(r => free(r) && !state.gcTop.has(r.id) && r !== leader && r.stamina > 45 && (!pred || pred(r)));
+      .find(r => free(r) && !state.gcTop.has(r.id) && r !== leader && r.stamina > 45 && (!pred || pred(r)) && !(cfg.greenBreak && (p === 'H' || p === 'M') && r.st.SPR > 0.8 && r.st.HIL < cfg.greenBreak.minHil));
     if (v) roles[v.id] = { role: 'vlucht' };
   };
 
@@ -529,7 +531,7 @@ function planTeam(team, p, stageIdx, state, cfg) {
     else if (g.gcPlace) setProt(leader, 1, climbF);
     if (g.green && sprinter && free(sprinter)) {
       if (sprinter.st.HIL > 0.75) setProt(sprinter, 2, flatF);
-      else if (sprinter.stamina > 55 && rng() < 0.5) roles[sprinter.id] = { role: 'vlucht', goal: 'green' };
+      else if (sprinter.stamina > 55 && (cfg.greenBreak ? sprinter.st.HIL >= cfg.greenBreak.minHil && rng() < cfg.greenBreak.chance : rng() < 0.5)) roles[sprinter.id] = { role: 'vlucht', goal: 'green' };
     }
     if (puncher && free(puncher) && puncher.st.HIL > 0.6) roles[puncher.id] = { role: 'vrij' };
     if (g.kom && climber && free(climber) && climber.stamina > 50 && !state.gcTop.has(climber.id)) roles[climber.id] = { role: 'vlucht', goal: 'kom' };
@@ -1273,10 +1275,13 @@ function startTour(g) {
   // verwachtingsfactor: wie de sterkste ploeg draftte, krijgt iets minder per punt; wie de zwakste draftte, iets meer
   // volgens hoe ver je ploeg boven of onder het gemiddelde ligt (in standaardafwijkingen), begrensd op ±max
   const HC = typeof cfg.handicap === 'number' ? { perSd: cfg.handicap, max: 0.12 } : (cfg.handicap || { perSd: 0, max: 0 });
-  const str = teams.map(t => teamStrength(rosters[t.idx], g.cw)), mean = str.reduce((a, b) => a + b, 0) / str.length, sd = Math.sqrt(str.reduce((a, b) => a + (b - mean) ** 2, 0) / str.length) || 1;
+  const str = teams.map(t => cfg.strengthBy === 'ev' ? teamValue(rosters[t.idx]) : teamStrength(rosters[t.idx], g.cw)), mean = str.reduce((a, b) => a + b, 0) / str.length, sd = Math.sqrt(str.reduce((a, b) => a + (b - mean) ** 2, 0) / str.length) || 1;
   str.map((v, i) => [i, v]).sort((a, b) => b[1] - a[1]).forEach(([ti, v], rk) => { teams[ti].strengthRank = rk + 1; teams[ti].factor = Math.round(clamp(1 - HC.perSd * (v - mean) / sd, 1 - HC.max, 1 + HC.max) * 100) / 100; });
   Object.assign(g, { phase: 'tour', teams, byId, state, stages: [], stageNo: 0, ci: 0 });
 }
+// v10: ploegwaarde voor de verwachtingsfactor: de som van de gemeten punten (ev) van de renners. Die meting houdt al rekening met de rol:
+// een tweede sprinter die lead-out rijdt, haalt zelf bijna geen punten en telt dus ook bijna niet mee (zo blijft de factor eerlijk voor een ploeg met een trein)
+function teamValue(roster) { return roster.reduce((a, r) => a + (r.ev != null ? r.ev : r.spec * 300), 0); }
 // totaal van een ploeg; renner-plafond: punten van één renner boven het plafond tellen maar gedeeltelijk mee
 function teamTotal(cfg, t) {
   t.total = Object.values(t.points).reduce((a, b) => a + b, 0);
@@ -1354,7 +1359,7 @@ const atkPhrase = (a, p) => a.joined ? 'sprong naar de kopgroep' : a.kind === 'c
 function buildStory(g, log, prevGc, viewer = g.human) {
   const { byId, teams } = g, p = log.profile, out = [];
   const nm = id => byId[id].name, tn = ti => teams[ti].name, mineR = id => byId[id].teamIdx === viewer, mineT = ti => ti === viewer;
-  const add = (txt, me) => out.push({ t: txt, me: !!me }), out_ = out;
+  const add = (txt, me, tz) => out.push(tz ? { t: txt, me: !!me, tz } : { t: txt, me: !!me }), out_ = out;
   const list = ids => { const n = ids.map(nm); return n.length <= 1 ? n.join('') : n.slice(0, -1).join(', ') + ' en ' + n[n.length - 1]; };
   const tl = tis => { const n = tis.map(tn); return n.length <= 1 ? n.join('') : n.slice(0, -1).join(', ') + ' en ' + n[n.length - 1]; };
   const W = log.weather || {};
@@ -1409,7 +1414,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
       else if (g >= 2) out = `, maar kwam niet weg uit zijn groep (${i + 1}e op ${fmtS(F[i].gap)})`;
       else out = `, maar zat er nadien door (${i + 1}e op ${fmtS(F[i].gap)})`;
       told.add(a.id);
-      add(`${t}${out}.${re}`, mineR(a.id) || a.followers.some(mineR) || a.dropped.some(mineR));
+      add(`${t}${out}.${re}`, mineR(a.id) || a.followers.some(mineR) || a.dropped.some(mineR), out ? `${t}.${re}` : null);
       if (a.at && log.detail && log.detail.km) out_[out_.length - 1].p = Math.min(0.97, a.at / log.detail.km); // waar op het parcours (voor de live-uitzending)
     });
     // hoe de rit beslist werd, volgens de tijden
@@ -1473,4 +1478,4 @@ function simBatch(rawRiders, n, opts = {}) {
   return { n, agg, goalAgg, seatAgg, prof, outPct: outs / riders, winnerRoles, gcWinStrat };
 }
 
-if (typeof module !== 'undefined') module.exports = { draftWaiting, draftOptions, draftSubmit, setFor, ATK_MODEL, attackPoints, attackOptions, attackChance, legacyAtk, remainingTerrain, AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };
+if (typeof module !== 'undefined') module.exports = { teamValue, draftWaiting, draftOptions, draftSubmit, setFor, ATK_MODEL, attackPoints, attackOptions, attackChance, legacyAtk, remainingTerrain, AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };

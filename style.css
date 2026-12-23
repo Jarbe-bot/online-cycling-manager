@@ -671,3 +671,7 @@ tr.newrow td { animation:newrow 1.8s var(--ease) both; }
 .grp.sel2 { top:36px; } .grp.sel2 i { height:calc(150px - 36px); background:linear-gradient(#d9dde3, transparent); opacity:.7; }
 .grp.back span { background:var(--s3); color:var(--mut); box-shadow:inset 0 0 0 1px var(--line2); }
 .grp.back { top:calc(48px + var(--lvl, 0) * 22px); } .grp.back i { height:calc(150px - 48px); background:linear-gradient(var(--line2), transparent); }
+
+/* groepslabels op rijen (zie laneGroups) */
+#liveProf .ptv .grp { top:calc(var(--lane, 0) * 21px); transition:left .14s linear, top .35s var(--ease); }
+#liveProf .ptv .grp i { height:calc(150px - var(--lane, 0) * 21px); }

@@ -88,6 +88,7 @@ Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`eng
 - **v7** (nieuwe competities): zoals v6, maar een ploeg krijgt nooit een set die ze al eens voor zich had. In v6 gebeurde dat in ongeveer een kwart van de rondes.
 - **v8** (nieuwe competities): een sprinter zonder of met een kleine trein zoekt in een massasprint het wiel van de sterkste trein (lukt in ongeveer de helft van de gevallen, vooral bij renners met kracht en heuvels) en krijgt dan 80% van die steun. De vlucht mag groter worden op zware ritten (vlak 5, kasseien 7, heuvels 9–10, bergen 12–14).
 - **v9** (nieuwe competities): vluchten zoals in echte grote rondes: op vlakke ritten zo'n 4 man die het zelden halen (3%), in de bergen groepen van 20 die het in bijna de helft van de ritten halen. Wie de vlucht mist, valt terug op wat je kiest: eerste knecht, knecht achteraan, vrijbuiter of kopman.
+- **v10** (nieuwe competities): de verwachtingsfactor rekent met de gemeten punten per renner (riders-v10.json, `node data/waarde.js 400 engines/v10.js riders-v10.json`). Een lead-out of tweede sprinter haalt zelf weinig punten en telt dus weinig mee; de oude maatstaf zei niets over de echte punten (samenhang 0,02, nu 0,22). Pure sprinters zonder heuvelbenen gaan niet meer in heuvelvluchten; sprinters met heuvelbenen nog af en toe voor het groen.
 
 ## De rennerslijst bijwerken
 

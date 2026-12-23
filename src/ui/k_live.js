@@ -26,7 +26,14 @@ function liveTimeline(s) {
     if (/kopgroep van|sprint van een groep|zat niet bij de besten/.test(x)) return 0.985;
     if (/won de rit|neemt de leiding/.test(x)) return 1.01;
     return 0.5; };
-  story.forEach(t => ev.push({ p: t.p != null ? t.p : at(t), html: esc(t.t), me: t.me, fin: /won de rit|neemt de leiding/.test(t.t) }));
+  // geen spoilers: een aanval toont eerst alleen de aanval (tz); hoe het afliep, komt pas na de streep
+  const OUTCOME = /won solo|sprintte om de zege|sprint van een groep|bleef voor tot aan de streep|zat niet bij de besten/;
+  story.forEach(t => {
+    const p = t.p != null ? t.p : at(t), fin = /won de rit|neemt de leiding/.test(t.t);
+    if (t.tz) { ev.push({ p, html: esc(t.tz), me: t.me }); ev.push({ p: 1.005, html: esc(t.t), me: t.me, after: true }); }
+    else if (OUTCOME.test(t.t)) ev.push({ p: 1.004, html: esc(t.t), me: t.me, after: true });
+    else ev.push({ p, html: esc(t.t), me: t.me, fin });
+  });
   (s.route || []).forEach(r => { if (r.finish || !r.ids.length) return; ev.push({ p: Math.min(0.98, r.km / km), html: `${r.kind === 'sprint' ? '🟢 Tussensprint' : '⛰ Bergprijs ' + (r.cat === 'HC' ? 'buiten categorie' : 'cat. ' + r.cat)} (km ${r.km}): ${r.ids.map(nm).join(', ')}`, me: r.ids.some(id => G.byId[id] && G.byId[id].teamIdx === G.human) }); });
   if (s.profile !== 'TT') ev.push({ p: 0.0, html: `Het startschot is gegeven: ${km} km te gaan.` });
   return ev.sort((a, b) => a.p - b.p);
