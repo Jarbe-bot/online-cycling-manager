@@ -65,7 +65,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.evaluate(() => stopLive()); await page.evaluate(() => openComp(ONLINE.compId, true)); await wait(800);
   if (await page.$('#liveSkip')) await page.click('#liveSkip');
   await shot('v13-uitslag', true);
-  await page.click('[data-tab="stand"]'); await shot('v14-klassementen');
+  await page.click('[data-tab="stand"]'); await shot('v14-klassementen'); await page.evaluate(() => { const e = document.querySelector('.gcfull'); if (e) e.closest('.card').scrollIntoView({ block: 'start' }); }); await wait(300); await page.screenshot({ path: `${out}/v14b-algemeen.png` }); await page.evaluate(() => { const b = document.querySelector('[data-gcmine="1"]'); if (b) b.click(); }); await wait(300); await page.evaluate(() => { const e = document.querySelector('.gcfull'); if (e) e.closest('.card').scrollIntoView({ block: 'start' }); }); await page.screenshot({ path: `${out}/v14c-algemeen-mijn.png` }); await page.evaluate(() => { window.scrollTo(0, 0); const t = document.querySelector('tr[data-team]'); if (t) t.click(); }); await wait(500); await page.screenshot({ path: `${out}/v14d-ploeg.png` }); await page.evaluate(() => { const b = document.querySelector('.dlg [data-a="1"]'); if (b) b.click(); }); await wait(300);
   // rit 2: een vrijbuiter maken en zijn reactielijst openen
   await page.evaluate(() => { TAB = 'plan'; renderStagePlan(); window.scrollTo(0, 0); }); await shot('v18-plan-rit2');
   const rid = await page.evaluate(() => { const r = [...document.querySelectorAll('.rr[data-rr]')][2]; r.querySelector('.rr-head').click(); return +r.dataset.rr; });
@@ -79,6 +79,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   }
   { const id = await page.evaluate(() => { const r = document.querySelector('.rr[data-rr] .rr-edit'); return r ? +r.closest('.rr').dataset.rr : null; });
     if (id) { await page.evaluate(id => { const b = document.querySelector(`[data-setrole="${id}:vlucht"]`); if (b) b.click(); }, id); await wait(500); await page.evaluate(() => { const e = document.querySelector('[data-miss]'); if (e) e.scrollIntoView({ block: 'center' }); }); await shot('v22-vlucht-terugval'); } }
+  await page.evaluate(() => { const st = G.course.find(c => FAM[c.type] === 'H') || G.course[G.ci]; window.__up = window.__up || upcomingStage; upcomingStage = g => ({ stage: st, no: 10, restBefore: true }); PLAN = null; TAB = 'plan'; renderStagePlan(); window.scrollTo(0, 0); });
+  await wait(400); await shot('v23-rustdag');
   await page.evaluate(() => { if (window.__up) upcomingStage = window.__up; PLAN = null; renderStagePlan(); });
   if (await page.$('[data-ropen]')) { await page.click('[data-ropen]'); await shot('v06-reactielijst'); await page.click('#sheetDone'); }
   // gsm

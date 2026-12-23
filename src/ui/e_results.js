@@ -40,16 +40,37 @@ function stageResultHtml(s) {
   h += `<div class="mt12">${notes.map(x => `<div class="mut my4">${x}</div>`).join('')}</div></div>`;
   return h;
 }
+// het volledige algemeen klassement (alle renners, of alleen de jouwe)
+let GC_MINE = false;
+function fullGcHtml(cl) {
+  const l = cl.gc[0].gcTime, rows = cl.gc.map((r, i) => [r, i]).filter(([r]) => !GC_MINE || r.teamIdx === G.human);
+  return `<div class="card"><div class="row between"><h2>Algemeen klassement <span class="mut">${cl.gc.length} renners</span></h2><div class="row"><button class="sm${GC_MINE ? ' sec' : ''}" data-gcmine="0"><span class="btn-label">Iedereen</span></button><button class="sm${GC_MINE ? '' : ' sec'}" data-gcmine="1"><span class="btn-label">Mijn renners</span></button></div></div>
+    <div class="scroll gcfull"><table><tr><th>#</th><th>Renner</th><th>Ploeg</th><th class="n">Achterstand</th></tr>${rows.map(([r, i]) => `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b>${i === 0 ? ' ' + JERSEY.gc : ''}</td><td class="mut">${teamTag(r.teamIdx)}</td><td class="n">${i ? '+' + fmtT(r.gcTime - l) : fmtT((G.baseTime || 0) + r.gcTime)}</td></tr>`).join('')}</table></div></div>`;
+}
+// een ploeg bekijken: wie ze hebben (of hadden) en waar hun punten vandaan komen
+const PT_KEYS = { stage: 'Etappes', gcDaily: 'Geel dag', greenDaily: 'Groen dag', komDaily: 'Bollen dag', combat: 'Strijdlust', gcFinal: 'Geel eind', greenFinal: 'Groen eind', komFinal: 'Bollen eind', superComb: 'Supercombatief', team: 'Ploegen' };
+function teamSheet(idx) {
+  const t = G.teams[idx], pl = (ONLINE.state && ONLINE.state.players || []).find(p => p.team === idx);
+  const riders = t.riders.slice().sort((a, b) => (b.mpts || 0) - (a.mpts || 0));
+  const parts = Object.entries(PT_KEYS).filter(([k]) => t.points[k]).map(([k, l]) => `<tr><td>${l}</td><td class="n">${t.points[k]}</td></tr>`).join('');
+  const body = `<div class="teamsheet"><div class="mut mb8">${pl ? 'Speler: ' + esc(pl.name) + ' · ' : 'AI-ploeg · '}${t.strengthRank}e sterkste draft van ${G.teams.length}</div>
+    <div class="ts-grid"><div><h3>Renners</h3><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th class="n">Ritzeges</th><th class="n">Punten</th></tr>${riders.map(r => `<tr class="${r.out ? 'out' : ''}"><td><b>${esc(r.name)}</b><div class="mut sm">${esc(r.realTeam || '')}${r.out ? ' · ' + OUT_TXT(r.out) : ''}</div></td><td class="mut">${CATN[r.cat] || ''}</td><td class="n">${r.stageWins ? '🏆 ' + r.stageWins : ''}</td><td class="n"><b>${r.mpts || 0}</b></td></tr>`).join('')}</table></div></div>
+    <div><h3>Punten</h3><table>${parts}${t.capCut ? `<tr><td>Renner-plafond</td><td class="n">−${t.capCut}</td></tr>` : ''}<tr><td>Punten</td><td class="n">${t.raw}</td></tr><tr><td>Verwachtingsfactor</td><td class="n">${fx(t.factor)}</td></tr><tr class="tot"><td><b>Totaal</b></td><td class="n"><b>${t.total}</b></td></tr></table><div class="mut sm mt8">Punten per renner tellen etappes, truien en strijdlust; de ploegenpunten horen bij de hele ploeg.</div></div></div></div>`;
+  askDialog({ eyebrow: 'Ploeg', title: `${jerseySvg(t.color || '#64748b', t.color2 || '#fff', 'kit')} ${esc(t.name)}`, body, ok: 'Sluiten', cancel: null });
+}
+function bindGcFull(redraw) {
+  document.querySelectorAll('tr[data-team]').forEach(tr => tr.onclick = () => teamSheet(+tr.dataset.team)); document.querySelectorAll('[data-gcmine]').forEach(b => b.onclick = () => { GC_MINE = b.dataset.gcmine === '1'; redraw(); }); }
 function standingsHtml() {
   const ranked = G.teams.slice().sort((a, b) => b.total - a.total), top = Math.max(1, ranked[0].total);
   const cl = classificationsFor();
-  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb8">Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="${t.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' <span class="mut">· speler</span>' : ''}<div class="mgr-bar"><div style="width:${(t.total / top * 100).toFixed(1)}%"></div></div></td><td class="n mut">${t.raw ?? t.total}</td><td class="n" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
+  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb8">Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer. Tik op een ploeg om haar renners en punten te zien.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="clickrow${t.human ? ' me' : ''}" data-team="${t.idx}" title="Bekijk de renners van ${esc(t.name)}"><td class="pos">${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' <span class="mut">· speler</span>' : ''}<div class="mgr-bar"><div style="width:${(t.total / top * 100).toFixed(1)}%"></div></div></td><td class="n mut">${t.raw ?? t.total}</td><td class="n" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
   const line = (r, i, v) => `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b></td><td class="mut">${teamTag(r.teamIdx)}</td><td class="n">${v}</td></tr>`;
   if (cl) {
     const l = cl.gc[0].gcTime;
     h += '<div class="card"><h2>Klassementen</h2><h3>' + JERSEY.gc + ' Algemeen</h3><div class="scroll"><table>' + cl.gc.slice(0, 10).map((r, i) => line(r, i, i ? '+' + fmtT(r.gcTime - l) : fmtT((G.baseTime || 0) + r.gcTime))).join('') + '</table></div>';
     h += '<h3>' + JERSEY.green + ' Punten</h3><div class="scroll"><table>' + cl.green.filter(r => r.green > 0).slice(0, 5).map((r, i) => line(r, i, r.green)).join('') + '</table></div><h3>' + JERSEY.kom + ' Berg</h3><div class="scroll"><table>' + cl.kom.filter(r => r.kom > 0).slice(0, 5).map((r, i) => line(r, i, r.kom)).join('') + '</table></div></div>';
   }
+  if (cl) h += fullGcHtml(cl);
   const t = me(), keys = { stage: 'Etappes', gcDaily: 'Geel dag', greenDaily: 'Groen dag', komDaily: 'Bollen dag', combat: 'Strijdlust', gcFinal: 'Geel eind', greenFinal: 'Groen eind', komFinal: 'Bollen eind', superComb: 'Supercombatief', team: 'Ploegen' };
   h += '<div class="card"><h2>Jouw punten</h2><table>' + Object.entries(keys).filter(([k]) => t.points[k]).map(([k, l]) => `<tr><td>${l}</td><td class="n">${t.points[k]}</td></tr>`).join('') + (t.capCut ? `<tr><td>Renner-plafond <span class="mut">(boven ${G.cfg.riderCap.from} per renner telt ${Math.round(G.cfg.riderCap.factor * 100)}%)</span></td><td class="n">−${t.capCut}</td></tr>` : '') + `<tr><td>Punten</td><td class="n">${t.raw ?? t.total}</td></tr><tr><td>Verwachtingsfactor <span class="mut">(${t.strengthRank}e sterkste draft)</span></td><td class="n">${fx(t.factor)}</td></tr><tr class="me"><td><b>Totaal</b></td><td class="n"><b>${t.total}</b></td></tr></table></div></div>`;
   return h;
@@ -69,5 +90,5 @@ function renderEnd() {
   h += '</table></div></div>';
   if (LASTLOG) h += stageResultHtml(LASTLOG);
   h += standingsHtml();
-  paint(h, 'end');
+  paint(h, 'end'); bindGcFull(renderEnd);
 }

@@ -32,6 +32,10 @@ const DEFAULT_CONFIG = {
   wheel: { share: 0.8, p: 0.55, posW: 0.8, minSpr: 0.75 }, // v8: wiel zoeken in een massasprint
   vluchtMax: { F: 6, C: 10, H: 18, HU: 14, M: 26, MU: 22 },
   missFallback: { cost: 3 }, // v9
+  gelBreak: 0.10,
+  gelKnecht: 0.6, // v12: een knecht met een gelletje geeft 60% meer steun (hij houdt het langer vol)
+  shadow: { help: 0.6, cost: 0.02 }, // v12: schaduwkopman helpt zijn kopman in de finale (als 60% van een knecht) en neemt over als de kopman wegvalt
+  guard: { ech: 0.15, crash: 0.1, loss: 0.15, max: 3 }, // v12: per knecht bij een beschermde kopman: minder kans op waaier/val, minder tijdverlies // v11: +10 procentpunt kans om mee te springen met een gelletje
   strengthBy: 'ev', // v10: verwachtingsfactor volgens ploegwaarde (teamValue), niet meer volgens de losse renners
   greenBreak: { chance: 0.2, minHil: 0.6 }, // v10: sprinters in een heuvelvlucht alleen als ze een beetje kunnen klimmen
   extraVlucht: { F: [0.25], C: [0.35], H: [0.5, 0.2], M: [0.8, 0.5, 0.25] }, // v9: kansen op extra vluchters per AI-ploeg // v8: hoeveel renners er hoogstens in de vlucht mogen
@@ -681,7 +685,7 @@ function simStage(state, stageNo, sub, detail) {
   let vlucht = [];
   if (p !== 'TT') {
     const tries = shuffle(all.filter(r => r.plan.role === 'vlucht'), rng); // ook vluchters met een doel (bergpunten/sprintpunten)
-    tries.forEach(r => { const rb = teams[r.teamIdx].restBonus === 'aanval' ? cfg.rest.aanval.boost : 0; if (rng() < clamp(0.35 + rb + 0.4 * rouleur(r) * staminaMult(r.stamina), 0, 0.95)) vlucht.push(r); });
+    tries.forEach(r => { const rb = teams[r.teamIdx].restBonus === 'aanval' ? cfg.rest.aanval.boost : 0; if (rng() < clamp(0.35 + rb + (r.gel && cfg.gelBreak ? cfg.gelBreak : 0) + 0.4 * rouleur(r) * staminaMult(r.stamina), 0, 0.95)) vlucht.push(r); }); // v11: een gelletje helpt in de strijd om de vlucht
     vlucht = vlucht.slice(0, (cfg.vluchtMax && cfg.vluchtMax[sub]) || 9); // grootte hangt af van het terrein: op een vlakke rit laat het peloton er maar een handvol gaan
     // bollentrui verdedigen: alleen mee in de vlucht als daar een gevaar voor de bollentrui van de ploeg in zit
     all.filter(r => r.plan.defend === 'kom').forEach(r => {
@@ -707,6 +711,8 @@ function simStage(state, stageNo, sub, detail) {
       r.plan = lead ? { role: 'knecht', protect: lead.id, pos: fb === 'k1' ? 0.5 : 9 } : { role: 'knecht' };
     });
   }
+  // v12: hoeveel knechten een beschermde kopman bewaken
+  all.forEach(r => { r.guards = cfg.guard && r.plan.role === 'beschermd' ? Math.min(cfg.guard.max, all.filter(h => h.plan.role === 'knecht' && h.plan.protect === r.id).length) : 0; });
   const vluchtTeams = new Set(vlucht.map(r => r.teamIdx));
 
   // 2. controle: wie werkt
@@ -796,7 +802,7 @@ function simStage(state, stageNo, sub, detail) {
     all.forEach(r => {
       if (vlucht.includes(r)) return;
       if (r.plan.role === 'grup') { ech.add(r.id); return; }
-      const risk = (teams[r.teamIdx].front ? E.caughtFront : E.caught) * clamp(1.3 - 0.6 * rouleur(r), 0.6, 1.3) * (r.plan.role === 'beschermd' ? 0.5 : 1);
+      const risk = (teams[r.teamIdx].front ? E.caughtFront : E.caught) * clamp(1.3 - 0.6 * rouleur(r), 0.6, 1.3) * (r.plan.role === 'beschermd' ? 0.5 * (1 - (cfg.guard ? cfg.guard.ech * (r.guards || 0) : 0)) : 1);
       if (rng() < risk) ech.add(r.id);
     });
     log.echelon = { gap: Math.round(E.gap[0] + rng() * (E.gap[1] - E.gap[0])), caught: [...ech].filter(id => state.byId[id].plan.role !== 'grup') };
@@ -805,10 +811,20 @@ function simStage(state, stageNo, sub, detail) {
   const supportOf = {};
   all.forEach(r => { if (r.plan.role === 'knecht' && r.plan.protect) (supportOf[r.plan.protect] ||= []).push(r); });
   const perf = {}, luckF = {}, timeAdd = {};
+  const supFor = (r, helpers) => { let support = 0; helpers.forEach((h, i) => { if (ech.has(h.id) && !ech.has(r.id)) return; support += (cfg.knechtWeights[i] || 0) * knechtValue(h, sub) * staminaMult(h.stamina) * clamp(1 - (cfg.workFatigue || 0) * h.used, 0.6, 1) * (cfg.chem && h.realTeam && h.realTeam === r.realTeam ? 1 + cfg.chem : 1) * (h.gel && cfg.gelKnecht ? 1 + cfg.gelKnecht : 1); }); return support * clamp(1.4 - 0.45 * hardness, 0.6, 1.1); }; // in een harde koers houden knechten het minder lang vol
+  // v12: schaduwkopman. Zit de kopman in de tweede waaier en hij niet, dan rijdt de ploeg vanaf nu voor hem
+  log.takeover = [];
+  const SH = {}; // ploeg -> { L: kopman, S: schaduwkopman }
+  if (cfg.shadow && p !== 'TT') teams.forEach(t => {
+    const S = t.riders.find(r => !r.out && r.plan.role === 'shadow'), L = t.riders.find(r => !r.out && r.plan.role === 'kopman');
+    if (!S || !L) return; SH[t.idx] = { L, S };
+    if (ech.has(L.id) && !ech.has(S.id)) { supportOf[S.id] = (supportOf[L.id] || []).concat(supportOf[S.id] || []); supportOf[L.id] = []; SH[t.idx].took = true; log.takeover.push({ team: t.idx, from: L.id, to: S.id, why: 'waaier' }); }
+  });
   all.forEach(r => {
     const helpers = (supportOf[r.id] || []).sort((a, b) => a.plan.pos - b.plan.pos);
-    let support = 0; helpers.forEach((h, i) => { if (ech.has(h.id) && !ech.has(r.id)) return; support += (cfg.knechtWeights[i] || 0) * knechtValue(h, sub) * staminaMult(h.stamina) * clamp(1 - (cfg.workFatigue || 0) * h.used, 0.6, 1) * (cfg.chem && h.realTeam && h.realTeam === r.realTeam ? 1 + cfg.chem : 1); });
-    support *= clamp(1.4 - 0.45 * hardness, 0.6, 1.1); // in een harde koers houden knechten het minder lang vol
+    let support = supFor(r, helpers);
+    const sh = SH[r.teamIdx];
+    if (sh && sh.L === r && !sh.took && !(ech.has(sh.S.id) && !ech.has(r.id))) support += cfg.shadow.help * knechtValue(sh.S, sub) * staminaMult(sh.S.stamina); // de schaduwkopman als laatste helper in de finale
     r.support = support; r.helpN = helpers.length;
   });
   // v8: een sprinter zonder (genoeg) trein zoekt het wiel van de sterkste trein; lukt dat, dan krijgt hij een deel van die steun
@@ -840,6 +856,7 @@ function simStage(state, stageNo, sub, detail) {
     if (iso && role === 'kopman') v *= 1 - iso * markedFactor(r, state, p) * hard * (1 - Math.min(1, support / cfg.isolationNeed));
     if (role === 'knecht') v *= r.plan.protect ? 0.93 : 0.88;
     if (role === 'beschermd') v *= p === 'F' ? 0.9 : 0.95;
+    if (role === 'shadow' && SH[r.teamIdx] && !SH[r.teamIdx].took) v *= 1 - cfg.shadow.cost; // hij spendeert wat aan zijn kopman
     if (role === 'knecht' && r.used > 12) v *= 0.85;
     if (role === 'grup') v *= p === 'TT' ? 0.85 : 0.6;
     if (role === 'vlucht' && !vlucht.includes(r)) v *= 0.85;
@@ -854,9 +871,19 @@ function simStage(state, stageNo, sub, detail) {
       if (rng() < L.badDay) hit(0.94, 5 + rng() * 20, 'slechte dag');
       const tyr = p === 'C' && cfg.tyres && cfg.tyres[teams[r.teamIdx].tyres] ? cfg.tyres[teams[r.teamIdx].tyres].punct : 1, wet = W.rain ? 1.6 : 1;
       if (rng() < (L.puncture[p] || 0) * tyr * (W.rain ? 1.3 : 1)) hit(0.96, 10 + rng() * 30, 'lekke band');
-      if (rng() < (L.crash[p] || 0) * wet * (role === 'beschermd' ? 0.6 : 1)) { r.stamina = clamp(r.stamina - 8, 0, 100); hit(0.94, 20 + rng() * 60, 'valpartij'); }
+      if (rng() < (L.crash[p] || 0) * wet * (role === 'beschermd' ? 0.6 * (1 - (cfg.guard ? cfg.guard.crash * (r.guards || 0) : 0)) : 1)) { r.stamina = clamp(r.stamina - 8, 0, 100); hit(0.94, 20 + rng() * 60, 'valpartij'); }
     }
     perf[r.id] = v;
+  });
+  // v12: valt de kopman tijdens de rit (val, slechte dag, crisis), dan rijden de knechten verder voor de schaduwkopman
+  Object.values(SH).forEach(sh => {
+    if (sh.took) return;
+    const bad = events.some(e => e.id === sh.L.id && /valpartij|slechte dag|crisis/.test(e.what)) && !events.some(e => e.id === sh.S.id && /valpartij|slechte dag|crisis/.test(e.what));
+    if (!bad) return;
+    const helpers = (supportOf[sh.L.id] || []).sort((a, b) => a.plan.pos - b.plan.pos);
+    const sNew = supFor(sh.S, helpers) + (sh.S.support || 0), bonus = x => 1 + Math.min(cfg.maxFinaleBonus, cfg.finaleBonusPerSupport * x);
+    perf[sh.S.id] *= bonus(sNew) / bonus(sh.S.support || 0) / (1 - cfg.shadow.cost);
+    sh.S.support = sNew; log.takeover.push({ team: sh.S.teamIdx, from: sh.L.id, to: sh.S.id, why: 'pech' });
   });
 
   // volgorde aankomst
@@ -977,7 +1004,7 @@ function simStage(state, stageNo, sub, detail) {
     else t = vluchtGap + Math.max(0, (pelBest - pt) / pelBest) * spread;
     t += timeAdd[r.id] || 0;
     if (p === 'F' && r.plan.role !== 'grup' && t - vluchtGap < 40) t = vluchtGap; // zelfde tijd in de bunch
-    if (ech.has(r.id) && log.echelon && r.plan.role !== 'grup') t += log.echelon.gap;
+    if (ech.has(r.id) && log.echelon && r.plan.role !== 'grup') t += log.echelon.gap * (r.plan.role === 'beschermd' && cfg.guard ? 1 - cfg.guard.loss * (r.guards || 0) : 1); // v12: knechten brengen hem (deels) terug
     if (r.plan.role === 'grup' && p !== 'TT') t = Math.max(t, { F: 60, H: 700, M: 1500, C: 600 }[p]);
     r.stageTime = Math.round(t);
   });
@@ -1079,7 +1106,7 @@ function humanRoles(team, plan) {
   const roles = {};
   const alive = team.riders.filter(r => !r.out);
   alive.forEach(r => { const x = plan.roles[r.id] || { role: 'knecht' }; roles[r.id] = { role: x.role, protect: null, pos: 0, goal: x.role === 'vlucht' ? x.goal || null : null, defend: x.defend || null, fallback: x.role === 'vlucht' && ['k1', 'k', 'vrij', 'kopman'].includes(x.fallback) ? x.fallback : null }; });
-  alive.forEach(r => { const x = plan.roles[r.id]; if (x && x.role === 'knecht' && x.protect && roles[x.protect] && roles[x.protect].role === 'kopman') { roles[r.id].protect = x.protect; roles[r.id].pos = x.pos || 9; } });
+  alive.forEach(r => { const x = plan.roles[r.id]; if (x && x.role === 'knecht' && x.protect && roles[x.protect] && (roles[x.protect].role === 'kopman' || roles[x.protect].role === 'beschermd')) { roles[r.id].protect = x.protect; roles[r.id].pos = x.pos || 9; } });
   alive.forEach(r => { const x = plan.roles[r.id]; if (x && x.role === 'grup' && x.protect && roles[x.protect] && roles[x.protect].role === 'grup') roles[r.id].protect = x.protect; });
   const groups = {}; alive.forEach(r => { const pr = roles[r.id].protect; if (pr && roles[r.id].role === 'knecht') (groups[pr] ||= []).push(r.id); });
   Object.values(groups).forEach(ids => ids.sort((a, b) => roles[a].pos - roles[b].pos).forEach((id, i) => roles[id].pos = i + 1));
@@ -1372,6 +1399,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
       const shown = v.slice(0, 5), rest = v.length - shown.length;
       add(v.length === 1 ? `${nm(v[0])} reed alleen weg.` : `Na een snelle start ontsnapten ${v.length} renners: ${shown.map(nm).join(', ')}${rest ? ' en nog ' + rest + (rest > 1 ? ' anderen' : ' andere') : ''}.`.replace(/, ([^,]*)\.$/, rest ? ', $1.' : ' en $1.'), v.some(mineR));
       (log.defend || []).filter(d => d.joined).forEach(d => add(`${nm(d.id)} sprong mee om de bollentrui te verdedigen tegen ${nm(d.threat)}.`, mineR(d.id)));
+      (log.takeover || []).filter(x => mineR(x.to) || mineR(x.from)).forEach(x => add(`${nm(x.from)} ${x.why === 'waaier' ? 'zat in de tweede waaier' : 'had pech'}; de ploeg reed verder voor schaduwkopman ${nm(x.to)}.`, true));
       (log.missed || []).filter(m => mineR(m.id)).slice(0, 3).forEach(m => add(`${nm(m.id)} probeerde mee te springen maar zat er niet bij; hij ${({ k1: 'werd eerste knecht', k: 'sloot aan bij de knechten', vrij: 'reed voor eigen kans', kopman: 'werd weer kopman' })[m.to] || 'reed verder in het peloton'}.`, true));
       if (log.workers.length) {
         const ch = log.workers.filter(ti => log.workMode[ti] !== 'control'), ct = log.workers.filter(ti => log.workMode[ti] === 'control');

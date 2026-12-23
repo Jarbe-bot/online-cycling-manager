@@ -704,3 +704,22 @@ tr.newrow td { animation:newrow 1.8s var(--ease) both; }
 
 /* versie onderaan: zo zie je meteen of de nieuwste versie online staat */
 .build { text-align:center; padding:24px 0 32px; font-size:11px; letter-spacing:.6px; color:var(--mut); opacity:.6; }
+
+/* volledig algemeen klassement */
+.gcfull { max-height:560px; overflow:auto; }
+.gcfull th { position:sticky; top:0; background:var(--s1); z-index:1; }
+
+/* rustdag */
+.restcard { border-left:3px solid var(--grn, #22c55e); }
+.pill.restpill { background:rgba(34,197,94,.14); color:#4ade80; border-color:rgba(34,197,94,.35); }
+
+/* ploeg bekijken */
+tr.clickrow { cursor:pointer; transition:background .2s; }
+tr.clickrow:hover td { background:rgba(255,255,255,.035); }
+.dlg:has(.teamsheet) { max-width:760px; width:min(760px, 94vw); }
+.teamsheet h3 { margin:6px 0 8px; }
+.teamsheet .ts-grid { display:grid; grid-template-columns:1.6fr 1fr; gap:22px; }
+.teamsheet tr.out td { opacity:.55; }
+.teamsheet tr.tot td { border-top:1px solid var(--line2); }
+.teamsheet .dlg-body, .dlg:has(.teamsheet) .dlg-body { max-height:70vh; overflow:auto; }
+@media (max-width:640px) { .teamsheet .ts-grid { grid-template-columns:1fr; } }

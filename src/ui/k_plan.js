@@ -9,7 +9,7 @@ function roleOptions(fam) {
 const ROLE_HELP = {
   kopman: 'Rijdt voor de uitslag of het klassement. Knechten kunnen hem helpen.',
   knecht: 'Werkt voor een kopman. Nr 1 is de laatste man; zonder kopman rijdt hij gewoon mee. Komt hij uit dezelfde echte ploeg als zijn kopman (🤝), dan helpt hij beter.',
-  shadow: 'Helpt de kopman als het nodig is, maar rijdt zijn eigen kans als dat kan.',
+  shadow: 'Helpt de kopman als het nodig is, maar rijdt zijn eigen kans als dat kan.', // (v12: zie ROLE_HELP_V12)
   vrij: 'Geen knecht en geen vlucht: valt op het juiste moment aan in de finale.',
   vlucht: 'Probeert mee te gaan in de vroege vlucht voor de ritzege. Kost veel stamina.',
   'vlucht:kom': 'Gaat in de vlucht voor de bergpunten onderweg.',
@@ -22,6 +22,12 @@ const WORK_HELP = { auto: 'De ploeg beslist zelf: werken als we er belang bij he
 // aanvalsmoment en reactielijst
 const ATK_ROLES = ['kopman', 'vrij', 'shadow', 'vlucht'];
 // v5: aanvallen op een punt van het parcours. Oude competities (tot v4) houden de vaste momenten.
+// stamina zoals hij aan de start staat: na een rustdag komt er nog +20 bij (verkennen of een aanval voorbereiden: +12), tot 100
+function restGain() { const up = typeof upcomingStage === 'function' && G ? upcomingStage(G) : null; if (!up || !up.restBefore) return 0; const ch = (PLAN && PLAN.rest) || 'rust'; return G.cfg.recoveryRestDay * ((G.cfg.rest && G.cfg.rest[ch] && G.cfg.rest[ch].rec) || 1); }
+const stamOf = r => Math.min(100, r.stamina + restGain());
+// v12: de schaduwkopman en de beschermde kopman werken nu echt zo
+const ROLE_HELP_V12 = { shadow: 'Rijdt mee als laatste helper van je kopman in de finale (dat kost hem een beetje van zijn eigen kans). Valt je kopman weg door een val, een slechte dag of de tweede waaier, dan rijden je knechten voortaan voor hem.', beschermd: 'Zit vooraan genoeg om uit valpartijen en waaiers te blijven, maar geeft geen trap te veel. Zet er knechten bij (bij die knechten: Werkt voor) voor extra bescherming: minder kans op een val of de tweede waaier, en minder tijdverlies als het toch misgaat (tot 3 knechten).' };
+const V12 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 12; };
 const V9 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 9; };
 const V5 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 5; };
 const CATW = c => c === 'HC' ? 'buiten categorie' : 'cat. ' + c;
@@ -151,7 +157,7 @@ function normalize(plan) {
   Object.entries(R).forEach(([id, x]) => { if (fam !== 'TT' && ATK_ROLES.includes(x.role)) { if (!x.atk || !atkOptions(upcomingStage(G).stage.type, x.role).some(o => o[0] === x.atk)) x.atk = 'geen'; if (!x.rf) x.rf = defRF(x.role, fam); if (!x.react) applyRF(+id, x); } });
   Object.values(R).forEach(x => { if (fam === 'TT') { if (x.role !== 'kopman') x.role = 'grup'; x.protect = null; x.goal = null; x.defend = null; } if (x.role !== 'vlucht') x.goal = null; if (x.defend && x.role !== 'knecht' && x.role !== 'grup') x.defend = null; });
   Object.entries(R).forEach(([id, x]) => {
-    if (x.role === 'knecht' && x.protect && (!R[x.protect] || R[x.protect].role !== 'kopman')) x.protect = null;
+    if (x.role === 'knecht' && x.protect && (!R[x.protect] || !(R[x.protect].role === 'kopman' || (V12() && R[x.protect].role === 'beschermd')))) x.protect = null; // v12: knechten mogen ook een beschermde kopman bewaken
     if (x.role === 'grup' && x.protect && (!R[x.protect] || R[x.protect].role !== 'grup' || +x.protect === +id)) x.protect = null;
     if (x.role !== 'knecht' && x.role !== 'grup') x.protect = null;
   });

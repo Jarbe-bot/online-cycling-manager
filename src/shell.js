@@ -268,7 +268,7 @@ function statusBarHtml(up) {
     ? `<button class="waiting" id="btnReady" aria-disabled="true"><span class="btn-label">${readyLabel()}</span></button><button class="sec sm" id="btnEdit"><span class="btn-label">Toch nog wijzigen</span></button>`
     : `<button id="btnReady"><span class="btn-label">${readyLabel()}</span></button><div class="saved" id="saved">${ONLINE.savedTxt || (s.myPlan ? 'Concept bewaard' : 'Wijzigingen worden vanzelf bewaard')}</div>`;
   return `<div class="racebar"><div class="no"><small>Etappe</small><b>${up.no}</b></div>
-    <div class="mid"><div class="title"><h1>${SUB_NAME[st.type]}</h1><span class="pill ${fam}">${st.km} km</span><span class="mut">${weatherTxt(st.weather)}</span></div>
+    <div class="mid"><div class="title"><h1>${SUB_NAME[st.type]}</h1>${up.restBefore ? '<span class="pill restpill">na rustdag</span>' : ''}<span class="pill ${fam}">${st.km} km</span><span class="mut">${weatherTxt(st.weather)}</span></div>
       <div class="meta">${esc(s.comp.name)} · ritten ${TEMPO_TXT(t)}${dl ? ' · deadline ' + dl : ''}</div><div id="chips" class="chips">${playersChips()}</div></div>
     <div class="act">${deadline ? `<div class="clock"><small>${t && t.mode === 'ready' ? 'Uiterlijk over' : 'Vertrek over'}</small><span class="cd">${fmtLeft(deadline - Date.now())}</span></div>` : ''}<div class="btns">${btns}</div></div></div>`;
 }

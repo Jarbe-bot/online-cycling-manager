@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0c0e">
 <title>Wielermanager</title>
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=2612231501">
+<link rel="stylesheet" href="/style.css?v=2612232129">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,9 +17,9 @@
 <body>
 <header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>
 <main id="app"><div class="loading"><span></span></div></main>
-<footer class="build">Versie 23/12 15:01</footer>
+<footer class="build">Versie 23/12 21:29</footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/engine.js?v=2612231501"></script>
+<script src="/engine.js?v=2612232129"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -281,7 +281,7 @@ function roleOptions(fam) {
 const ROLE_HELP = {
   kopman: 'Rijdt voor de uitslag of het klassement. Knechten kunnen hem helpen.',
   knecht: 'Werkt voor een kopman. Nr 1 is de laatste man; zonder kopman rijdt hij gewoon mee. Komt hij uit dezelfde echte ploeg als zijn kopman (🤝), dan helpt hij beter.',
-  shadow: 'Helpt de kopman als het nodig is, maar rijdt zijn eigen kans als dat kan.',
+  shadow: 'Helpt de kopman als het nodig is, maar rijdt zijn eigen kans als dat kan.', // (v12: zie ROLE_HELP_V12)
   vrij: 'Geen knecht en geen vlucht: valt op het juiste moment aan in de finale.',
   vlucht: 'Probeert mee te gaan in de vroege vlucht voor de ritzege. Kost veel stamina.',
   'vlucht:kom': 'Gaat in de vlucht voor de bergpunten onderweg.',
@@ -294,6 +294,12 @@ const WORK_HELP = { auto: 'De ploeg beslist zelf: werken als we er belang bij he
 // aanvalsmoment en reactielijst
 const ATK_ROLES = ['kopman', 'vrij', 'shadow', 'vlucht'];
 // v5: aanvallen op een punt van het parcours. Oude competities (tot v4) houden de vaste momenten.
+// stamina zoals hij aan de start staat: na een rustdag komt er nog +20 bij (verkennen of een aanval voorbereiden: +12), tot 100
+function restGain() { const up = typeof upcomingStage === 'function' && G ? upcomingStage(G) : null; if (!up || !up.restBefore) return 0; const ch = (PLAN && PLAN.rest) || 'rust'; return G.cfg.recoveryRestDay * ((G.cfg.rest && G.cfg.rest[ch] && G.cfg.rest[ch].rec) || 1); }
+const stamOf = r => Math.min(100, r.stamina + restGain());
+// v12: de schaduwkopman en de beschermde kopman werken nu echt zo
+const ROLE_HELP_V12 = { shadow: 'Rijdt mee als laatste helper van je kopman in de finale (dat kost hem een beetje van zijn eigen kans). Valt je kopman weg door een val, een slechte dag of de tweede waaier, dan rijden je knechten voortaan voor hem.', beschermd: 'Zit vooraan genoeg om uit valpartijen en waaiers te blijven, maar geeft geen trap te veel. Zet er knechten bij (bij die knechten: Werkt voor) voor extra bescherming: minder kans op een val of de tweede waaier, en minder tijdverlies als het toch misgaat (tot 3 knechten).' };
+const V12 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 12; };
 const V9 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 9; };
 const V5 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 5; };
 const CATW = c => c === 'HC' ? 'buiten categorie' : 'cat. ' + c;
@@ -423,7 +429,7 @@ function normalize(plan) {
   Object.entries(R).forEach(([id, x]) => { if (fam !== 'TT' && ATK_ROLES.includes(x.role)) { if (!x.atk || !atkOptions(upcomingStage(G).stage.type, x.role).some(o => o[0] === x.atk)) x.atk = 'geen'; if (!x.rf) x.rf = defRF(x.role, fam); if (!x.react) applyRF(+id, x); } });
   Object.values(R).forEach(x => { if (fam === 'TT') { if (x.role !== 'kopman') x.role = 'grup'; x.protect = null; x.goal = null; x.defend = null; } if (x.role !== 'vlucht') x.goal = null; if (x.defend && x.role !== 'knecht' && x.role !== 'grup') x.defend = null; });
   Object.entries(R).forEach(([id, x]) => {
-    if (x.role === 'knecht' && x.protect && (!R[x.protect] || R[x.protect].role !== 'kopman')) x.protect = null;
+    if (x.role === 'knecht' && x.protect && (!R[x.protect] || !(R[x.protect].role === 'kopman' || (V12() && R[x.protect].role === 'beschermd')))) x.protect = null; // v12: knechten mogen ook een beschermde kopman bewaken
     if (x.role === 'grup' && x.protect && (!R[x.protect] || R[x.protect].role !== 'grup' || +x.protect === +id)) x.protect = null;
     if (x.role !== 'knecht' && x.role !== 'grup') x.protect = null;
   });
@@ -546,7 +552,7 @@ function stageInfoHtml(up) {
   let nr = G.stageNo;
   const rows = G.course.slice(G.ci).map(c => { if (c.type === 'REST') return '<div class="course-row rest"><span></span><span>Rustdag · +20 stamina</span></div>'; nr++; return `<div class="course-row"><span class="no">${nr}</span><span><span class="pill ${FAM[c.type]}">${SUB_NAME[c.type]}</span></span><span class="num mut">${c.km} km</span><span class="prof">${profileSvg(c.profile, FAM[c.type], 200, 30)}</span><span class="clm mut">${climbsTxt(c)}</span></div>`; });
   h += `<div class="card"><h2>Komende ritten <span class="mut">${G.course.slice(G.ci).filter(c => c.type !== 'REST').length} te gaan</span></h2>${rows.join('')}</div>`;
-  h += `<div class="card"><h2>Jouw renners</h2><div class="mut mb8">Verwachtingsfactor ${fx(t.factor)} · ${t.strengthRank}e sterkste draft van ${G.teams.length}</div><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Stamina</th><th>Gisteren</th></tr>${t.riders.map(r => { const z = r.hist && r.hist[r.hist.length - 1]; return `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td>${r.out ? '<span class="mut">' + r.out + '</span>' : stamBar(r.stamina)}</td><td class="mut">${z ? roleLabel(z.role, null, LASTLOG ? LASTLOG.profile : fam).toLowerCase() + ' (−' + z.cost + ')' : '–'}</td></tr>`; }).join('')}</table></div></div></div>`;
+  h += `<div class="card"><h2>Jouw renners</h2><div class="mut mb8">Verwachtingsfactor ${fx(t.factor)} · ${t.strengthRank}e sterkste draft van ${G.teams.length}</div><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Stamina</th><th>Gisteren</th></tr>${t.riders.map(r => { const z = r.hist && r.hist[r.hist.length - 1]; return `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td>${r.out ? '<span class="mut">' + OUT_TXT(r.out) + '</span>' : stamBar(stamOf(r))}</td><td class="mut">${z ? roleLabel(z.role, null, LASTLOG ? LASTLOG.profile : fam).toLowerCase() + ' (−' + z.cost + ')' : '–'}</td></tr>`; }).join('')}</table></div></div></div>`;
   return h;
 }
 
@@ -577,7 +583,7 @@ function riderEditor(r, x, ctx) {
   }
   // v9: wat doet een vluchter die er niet bij zit?
   if (x.role === 'vlucht' && fam !== 'TT' && V9()) {
-    const fb = x.fallback || (x.goal ? 'k1' : 'k'), lead = kops.find(k => k !== r);
+    const fb = x.fallback || (x.goal ? 'k1' : 'k'), lead = kops.find(k => k !== r && ctx.R[k.id].role === 'kopman');
     const help = { k1: `Hij wordt de eerste knecht${lead ? ' van ' + esc(shortName(lead.name)) : ' van je kopman'}: handig als hij sterk is.`, k: `Hij sluit achteraan aan bij de knechten${lead ? ' van ' + esc(shortName(lead.name)) : ''}.`, vrij: 'Hij rijdt voor eigen kans, zonder iemand te helpen.', kopman: 'Hij wordt (weer) kopman. Kies dit als je je kopman in de vlucht stuurt.' }[fb];
     h += `<div><div class="sub-h">Als hij de vlucht mist</div>${seg([['k1', 'Eerste knecht'], ['k', 'Knecht achteraan'], ['vrij', 'Vrijbuiter'], ['kopman', 'Kopman']], fb, 'miss', r.id)}<div class="help">${help} De mislukte poging kost wel wat kracht.</div></div>`;
   }
@@ -594,19 +600,20 @@ function riderEditor(r, x, ctx) {
     h += `<div><div class="sub-h">${x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : fam === 'F' ? 'Sprint' : 'Aanvallen'}</div>${seg(atkO, av, 'atk', r.id)}<div class="help">${ATK_HELP[av] || ''}</div></div>`;
     if (fam !== 'F') h += `<div class="row between"><span>Reageert op <b>${(x.react || []).length}</b> renner${(x.react || []).length === 1 ? '' : 's'} uit zijn reactielijst</span><button class="sec sm" data-ropen="${r.id}"><span class="btn-label">Reactielijst <span class="arrow">→</span></span></button></div>`;
   }
-  if (ROLE_HELP[key] && fam !== 'TT') h += `<div class="help m0">${ROLE_HELP[key]}</div>`;
+  const help = (V12() && ROLE_HELP_V12[key]) || ROLE_HELP[key];
+  if (help && fam !== 'TT') h += `<div class="help m0">${help}</div>`;
   return h + '</div>';
 }
 function riderRow(r, x, ctx) {
   const { fam, sub, plan, gl, R, locked } = ctx;
   if (r.out) return `<div class="rr rider-out"><div class="rr-head"><div class="rr-name"><b>${esc(r.name)}</b><span>${CATN[r.cat]} · ${OUT_TXT(r.out)}</span></div></div></div>`;
   const S = roleSummary(r, x, fam, sub, R), open = OPEN_RIDER === r.id && !locked, gel = plan.gels.includes(r.id);
-  const warn = r.stamina < 35 && fam !== 'F' ? '<div class="warnline">Crisisgevaar: te weinig stamina voor een zware dag</div>' : '';
+  const warn = stamOf(r) < 35 && fam !== 'F' ? '<div class="warnline">Crisisgevaar: te weinig stamina voor een zware dag</div>' : '';
   return `<div class="rr${open && JUST_OPENED !== r.id ? ' open' : ''}" data-rr="${r.id}" style="--role:${ROLE_COL[S.key] || '#5d6068'}"><div class="rr-head" data-open="${r.id}">
     <div class="rr-name"><b>${esc(r.name)}</b><span>${CATN[r.cat]}${r.realTeam ? ' · ' + esc(r.realTeam) : ''}</span>${warn}</div>
-    ${stamBar(r.stamina)}${miniStats(r, sub)}
+    ${stamBar(stamOf(r))}${miniStats(r, sub)}
     <div class="rr-role"><div>${S.title}<small>${S.sub}</small></div><span class="caret">▾</span></div>
-    <button class="gelbtn${gel ? ' on' : ''}" data-gel="${r.id}" title="Gel: +${Math.round(G.cfg.gel.boost * 100)}% voor deze rit"${gl <= 0 && !gel ? ' disabled' : ''}>⚡</button>
+    <button class="gelbtn${gel ? ' on' : ''}" data-gel="${r.id}" title="Gel: +${Math.round(G.cfg.gel.boost * 100)}% voor deze rit${G.cfg.gelKnecht ? ', bij een knecht meer steun voor zijn kopman' : ''}${G.cfg.gelBreak ? ', meer kans om mee te springen in de vlucht' : ''}"${gl <= 0 && !gel ? ' disabled' : ''}>⚡</button>
   </div><div class="rr-body"><div>${open ? riderEditor(r, x, ctx) : ''}</div></div></div>`;
 }
 function formationHtml(ctx) {
@@ -614,13 +621,13 @@ function formationHtml(ctx) {
   const grp = (f, label) => { const l = alive.filter(f); return l.length ? `<span><b>${label}</b>${l.map(nm).join(', ')}</span>` : ''; };
   if (fam === 'TT') return `<div class="groups">${grp(r => R[r.id].role === 'kopman', 'Voluit') || '<span><b>Voluit</b>niemand</span>'}${grp(r => R[r.id].role !== 'kopman', 'Rustig')}</div>`;
   let h = '<div class="formation">';
-  const kops = alive.filter(r => R[r.id].role === 'kopman');
+  const kops = alive.filter(r => R[r.id].role === 'kopman' || (R[r.id].role === 'beschermd' && alive.some(x => R[x.id].role === 'knecht' && R[x.id].protect === r.id)));
   kops.forEach(k => {
     const ks = alive.filter(r => R[r.id].role === 'knecht' && R[r.id].protect === k.id).sort((a, b) => R[a.id].pos - R[b.id].pos);
-    h += `<div class="train"><div class="lead${ks.length ? '' : ' solo'}">${fam === 'F' ? 'Sprinter' : 'Kopman'} · ${esc(k.name)}</div>` + ks.map((r, i) => `<div class="car"><span class="n">${i + 1}</span>${nm(r)}${r.realTeam && r.realTeam === k.realTeam ? ' <span title="Ploegchemie">🤝</span>' : ''}<span class="mv"><button data-up="${r.id}" ${i ? '' : 'disabled'} title="Naar voren" aria-label="Naar voren">▲</button><button data-down="${r.id}" ${i < ks.length - 1 ? '' : 'disabled'} title="Naar achteren" aria-label="Naar achteren">▼</button></span></div>`).join('') + '</div>';
+    h += `<div class="train"><div class="lead${ks.length ? '' : ' solo'}">${R[k.id].role === 'beschermd' ? 'Beschermd' : fam === 'F' ? 'Sprinter' : 'Kopman'} · ${esc(k.name)}</div>` + ks.map((r, i) => `<div class="car"><span class="n">${i + 1}</span>${nm(r)}${r.realTeam && r.realTeam === k.realTeam ? ' <span title="Ploegchemie">🤝</span>' : ''}<span class="mv"><button data-up="${r.id}" ${i ? '' : 'disabled'} title="Naar voren" aria-label="Naar voren">▲</button><button data-down="${r.id}" ${i < ks.length - 1 ? '' : 'disabled'} title="Naar achteren" aria-label="Naar achteren">▼</button></span></div>`).join('') + '</div>';
   });
   if (!kops.length) h += '<div class="mut">Geen kopman vandaag.</div>';
-  h += '<div class="groups">' + grp(r => R[r.id].role === 'shadow', 'Schaduwkopman') + grp(r => R[r.id].role === 'vrij', 'Vrijbuiter') + grp(r => R[r.id].role === 'vlucht', 'Vlucht') + grp(r => R[r.id].defend, 'Bollen verdedigen') + grp(r => R[r.id].role === 'beschermd', 'Beschermd') + grp(r => R[r.id].role === 'grup' && !R[r.id].defend, 'Groupetto') + grp(r => R[r.id].role === 'knecht' && !R[r.id].protect && !R[r.id].defend, 'Zonder kopman') + '</div>';
+  h += '<div class="groups">' + grp(r => R[r.id].role === 'shadow', 'Schaduwkopman') + grp(r => R[r.id].role === 'vrij', 'Vrijbuiter') + grp(r => R[r.id].role === 'vlucht', 'Vlucht') + grp(r => R[r.id].defend, 'Bollen verdedigen') + grp(r => R[r.id].role === 'beschermd' && !kops.includes(r), 'Beschermd') + grp(r => R[r.id].role === 'grup' && !R[r.id].defend, 'Groupetto') + grp(r => R[r.id].role === 'knecht' && !R[r.id].protect && !R[r.id].defend, 'Zonder kopman') + '</div>';
   return h + '</div>';
 }
 function tacticsHtml(ctx) {
@@ -633,7 +640,6 @@ function tacticsHtml(ctx) {
     h += `<div class="block"><div class="block-h"><b>Koersplan</b></div>${seg(RACE_OPT(fam).map(([k, l]) => [k, l, RACE_SHORT[k]]), rp, 'race', 0, 'block')}<div class="help">${RACE_HELP[rp]}</div></div>`;
     h += `<div class="block"><label class="switch"><input type="checkbox" id="letwork"${plan.work === 'let' ? ' checked' : ''}><span class="knob"></span><span><b>Niet meewerken</b></span></label><div class="help">${plan.work === 'let' ? 'Je ploeg rijdt niet achter de vlucht, ook als ze er belang bij heeft. Je knechten sparen veel stamina, maar misschien blijft de vlucht weg.' : 'Het spel beslist of je ploeg achter de vlucht rijdt: volgens wat er te winnen valt en wie er nog meer voor de rit gaat.'}</div></div>`;
   }
-  if (up.restBefore) h += `<div class="block"><div class="block-h"><b>Rustdag</b></div>${seg(Object.entries(REST_OPT).map(([k, v]) => [k, v[0]]), plan.rest || 'rust', 'rest', 0)}<div class="help">${REST_OPT[plan.rest || 'rust'][1]}</div></div>`;
   if (W.wind && fam !== 'TT') h += `<div class="block"><label class="switch"><input type="checkbox" id="front"${plan.front ? ' checked' : ''}><span class="knob"></span><span><b>Vooraan rijden in de wind</b></span></label><div class="help">Bij zijwind kan het peloton in waaiers breken. Vooraan zitten kost je knechten wat stamina, maar zo mis je de eerste groep bijna nooit.</div></div>`;
   if (fam === 'C') { const ty = plan.tyres || 'normaal'; h += `<div class="block"><div class="block-h"><b>Banden</b></div>${seg([['normaal', 'Normaal'], ['veilig', 'Breed en veilig'], ['snel', 'Smal en snel']], ty, 'tyres', 0)}<div class="help">${{ normaal: 'Gewone banden.', veilig: 'Veel minder lekke banden op de kasseien, maar iets trager.', snel: 'Iets sneller, maar meer kans op een lekke band.' }[ty]}</div></div>`; }
   const per = G.cfg.gel.perTeam;
@@ -643,9 +649,11 @@ function tacticsHtml(ctx) {
 function planHtml(up) {
   const s = up.stage, fam = FAM[s.type], t = me(), plan = normalize(defaultPlan()), R = plan.roles, locked = isLocked();
   const alive = t.riders.filter(r => !r.out);
-  const ctx = { fam, sub: s.type, up, plan, R, alive, locked, gl: t.gels - plan.gels.length, kops: alive.filter(r => R[r.id].role === 'kopman'), grups: alive.filter(r => R[r.id].role === 'grup') };
+  const ctx = { fam, sub: s.type, up, plan, R, alive, locked, gl: t.gels - plan.gels.length, kops: alive.filter(r => R[r.id].role === 'kopman' || (V12() && R[r.id].role === 'beschermd')), grups: alive.filter(r => R[r.id].role === 'grup') };
   let h = `<div class="plan${locked ? ' locked' : ''}"><div class="plan-main">`;
   if (locked) h += `<div class="locked-note"><span class="waitdot c-grn"></span><div><b>Je plan is ingediend.</b> Toch nog iets veranderen? Tik bovenaan op <b>Wijzigen</b>. Dat kan zolang de rit niet vertrokken is.</div></div>`;
+  // rustdag vóór deze rit: bovenaan, want het is een echte keuze voor de hele ploeg
+  if (up.restBefore) h += `<div class="card restcard"><h2>Eerst een rustdag</h2>${seg(Object.entries(REST_OPT).map(([k, v]) => [k, v[0]]), plan.rest || 'rust', 'rest', 0)}<div class="help">${REST_OPT[plan.rest || 'rust'][1]} De stamina hieronder telt dat al mee (+${Math.round(restGain())}, tot 100).</div></div>`;
   h += `<div class="card"><h2>Formatie</h2>${formationHtml(ctx)}</div>`;
   h += `<div class="row between mb8"><span class="sub-h m0">Opstelling</span><span class="mut">Tik op een renner om zijn rol te kiezen</span></div>${statLegend()}<div class="roster">${t.riders.map(r => riderRow(r, R[r.id] || {}, ctx)).join('')}</div>`;
   h += `</div><div class="plan-side">${assistantCard(up, fam)}${tacticsHtml(ctx)}</div></div>`;
@@ -709,7 +717,7 @@ function renderStagePlan() {
   const ridden = G.stages.filter(x => !x.rest);
   const resPick = `<select id="resPick">${ridden.slice().reverse().map(x => `<option value="${x.no}"${x === shownLog ? ' selected' : ''}>Rit ${x.no} · ${SUB_NAME[x.sub]}</option>`).join('')}</select>`;
   let body = '';
-  if (TAB === 'res') body = liveNow ? liveHtml(LASTLOG) : `<div class="row mb12"><span class="mut">Uitslag van</span>${resPick}${shownLog === LASTLOG ? '<button class="sec sm" id="liveAgain"><span class="btn-label">▶ Rit opnieuw bekijken</span></button>' : ''}</div>` + stageResultHtml(shownLog) + (ONLINE.state.myReady ? '' : `<div class="nextcta"><div><small>Volgende</small><b>Etappe ${up.no} · ${SUB_NAME[up.stage.type]}</b></div><button id="toPlan"><span class="btn-label">Etappe ${up.no} plannen <span class="arrow">→</span></span></button></div>`);
+  if (TAB === 'res') body = liveNow ? liveHtml(LASTLOG) : `<div class="row mb12"><span class="mut">Uitslag van</span>${resPick}${shownLog === LASTLOG ? '<button class="sec sm" id="liveAgain"><span class="btn-label">▶ Rit opnieuw bekijken</span></button>' : ''}</div>` + stageResultHtml(shownLog) + (ONLINE.state.myReady ? '' : `<div class="nextcta"><div><small>Volgende</small><b>${up.restBefore ? 'Rustdag, dan ' : ''}Etappe ${up.no} · ${SUB_NAME[up.stage.type]}</b></div><button id="toPlan"><span class="btn-label">Etappe ${up.no} plannen <span class="arrow">→</span></span></button></div>`);
   else if (TAB === 'info') body = stageInfoHtml(up);
   else if (TAB === 'pred') body = predictionHtml(up);
   else if (TAB === 'stand') body = standingsHtml();
@@ -717,6 +725,7 @@ function renderStagePlan() {
   const tabChanged = LASTTAB !== TAB; LASTTAB = TAB;
   paint(statusBarHtml(up) + `<nav class="tabs">${tabs.map(([k, l]) => `<button class="tab${TAB === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</nav><div class="${tabChanged ? 'tabpane' : ''}">${body}</div>`, 'tour' + up.no);
   qa('[data-tab]').forEach(b => b.onclick = () => { TAB = b.dataset.tab; OPEN_REACT = null; renderStagePlan(); window.scrollTo(0, 0); });
+  bindGcFull(() => { renderStagePlan(); });
   if ($('toPlan')) $('toPlan').onclick = () => { TAB = 'plan'; OPEN_REACT = null; renderStagePlan(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   { const tb = document.querySelector('.tabs'), on = document.querySelector('.tab.on'); if (tb && on) tb.scrollLeft = on.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2; }
   bindStatusBar();
@@ -1075,16 +1084,37 @@ function stageResultHtml(s) {
   h += `<div class="mt12">${notes.map(x => `<div class="mut my4">${x}</div>`).join('')}</div></div>`;
   return h;
 }
+// het volledige algemeen klassement (alle renners, of alleen de jouwe)
+let GC_MINE = false;
+function fullGcHtml(cl) {
+  const l = cl.gc[0].gcTime, rows = cl.gc.map((r, i) => [r, i]).filter(([r]) => !GC_MINE || r.teamIdx === G.human);
+  return `<div class="card"><div class="row between"><h2>Algemeen klassement <span class="mut">${cl.gc.length} renners</span></h2><div class="row"><button class="sm${GC_MINE ? ' sec' : ''}" data-gcmine="0"><span class="btn-label">Iedereen</span></button><button class="sm${GC_MINE ? '' : ' sec'}" data-gcmine="1"><span class="btn-label">Mijn renners</span></button></div></div>
+    <div class="scroll gcfull"><table><tr><th>#</th><th>Renner</th><th>Ploeg</th><th class="n">Achterstand</th></tr>${rows.map(([r, i]) => `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b>${i === 0 ? ' ' + JERSEY.gc : ''}</td><td class="mut">${teamTag(r.teamIdx)}</td><td class="n">${i ? '+' + fmtT(r.gcTime - l) : fmtT((G.baseTime || 0) + r.gcTime)}</td></tr>`).join('')}</table></div></div>`;
+}
+// een ploeg bekijken: wie ze hebben (of hadden) en waar hun punten vandaan komen
+const PT_KEYS = { stage: 'Etappes', gcDaily: 'Geel dag', greenDaily: 'Groen dag', komDaily: 'Bollen dag', combat: 'Strijdlust', gcFinal: 'Geel eind', greenFinal: 'Groen eind', komFinal: 'Bollen eind', superComb: 'Supercombatief', team: 'Ploegen' };
+function teamSheet(idx) {
+  const t = G.teams[idx], pl = (ONLINE.state && ONLINE.state.players || []).find(p => p.team === idx);
+  const riders = t.riders.slice().sort((a, b) => (b.mpts || 0) - (a.mpts || 0));
+  const parts = Object.entries(PT_KEYS).filter(([k]) => t.points[k]).map(([k, l]) => `<tr><td>${l}</td><td class="n">${t.points[k]}</td></tr>`).join('');
+  const body = `<div class="teamsheet"><div class="mut mb8">${pl ? 'Speler: ' + esc(pl.name) + ' · ' : 'AI-ploeg · '}${t.strengthRank}e sterkste draft van ${G.teams.length}</div>
+    <div class="ts-grid"><div><h3>Renners</h3><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th class="n">Ritzeges</th><th class="n">Punten</th></tr>${riders.map(r => `<tr class="${r.out ? 'out' : ''}"><td><b>${esc(r.name)}</b><div class="mut sm">${esc(r.realTeam || '')}${r.out ? ' · ' + OUT_TXT(r.out) : ''}</div></td><td class="mut">${CATN[r.cat] || ''}</td><td class="n">${r.stageWins ? '🏆 ' + r.stageWins : ''}</td><td class="n"><b>${r.mpts || 0}</b></td></tr>`).join('')}</table></div></div>
+    <div><h3>Punten</h3><table>${parts}${t.capCut ? `<tr><td>Renner-plafond</td><td class="n">−${t.capCut}</td></tr>` : ''}<tr><td>Punten</td><td class="n">${t.raw}</td></tr><tr><td>Verwachtingsfactor</td><td class="n">${fx(t.factor)}</td></tr><tr class="tot"><td><b>Totaal</b></td><td class="n"><b>${t.total}</b></td></tr></table><div class="mut sm mt8">Punten per renner tellen etappes, truien en strijdlust; de ploegenpunten horen bij de hele ploeg.</div></div></div></div>`;
+  askDialog({ eyebrow: 'Ploeg', title: `${jerseySvg(t.color || '#64748b', t.color2 || '#fff', 'kit')} ${esc(t.name)}`, body, ok: 'Sluiten', cancel: null });
+}
+function bindGcFull(redraw) {
+  document.querySelectorAll('tr[data-team]').forEach(tr => tr.onclick = () => teamSheet(+tr.dataset.team)); document.querySelectorAll('[data-gcmine]').forEach(b => b.onclick = () => { GC_MINE = b.dataset.gcmine === '1'; redraw(); }); }
 function standingsHtml() {
   const ranked = G.teams.slice().sort((a, b) => b.total - a.total), top = Math.max(1, ranked[0].total);
   const cl = classificationsFor();
-  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb8">Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="${t.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' <span class="mut">· speler</span>' : ''}<div class="mgr-bar"><div style="width:${(t.total / top * 100).toFixed(1)}%"></div></div></td><td class="n mut">${t.raw ?? t.total}</td><td class="n" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
+  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb8">Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer. Tik op een ploeg om haar renners en punten te zien.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="clickrow${t.human ? ' me' : ''}" data-team="${t.idx}" title="Bekijk de renners van ${esc(t.name)}"><td class="pos">${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' <span class="mut">· speler</span>' : ''}<div class="mgr-bar"><div style="width:${(t.total / top * 100).toFixed(1)}%"></div></div></td><td class="n mut">${t.raw ?? t.total}</td><td class="n" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
   const line = (r, i, v) => `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b></td><td class="mut">${teamTag(r.teamIdx)}</td><td class="n">${v}</td></tr>`;
   if (cl) {
     const l = cl.gc[0].gcTime;
     h += '<div class="card"><h2>Klassementen</h2><h3>' + JERSEY.gc + ' Algemeen</h3><div class="scroll"><table>' + cl.gc.slice(0, 10).map((r, i) => line(r, i, i ? '+' + fmtT(r.gcTime - l) : fmtT((G.baseTime || 0) + r.gcTime))).join('') + '</table></div>';
     h += '<h3>' + JERSEY.green + ' Punten</h3><div class="scroll"><table>' + cl.green.filter(r => r.green > 0).slice(0, 5).map((r, i) => line(r, i, r.green)).join('') + '</table></div><h3>' + JERSEY.kom + ' Berg</h3><div class="scroll"><table>' + cl.kom.filter(r => r.kom > 0).slice(0, 5).map((r, i) => line(r, i, r.kom)).join('') + '</table></div></div>';
   }
+  if (cl) h += fullGcHtml(cl);
   const t = me(), keys = { stage: 'Etappes', gcDaily: 'Geel dag', greenDaily: 'Groen dag', komDaily: 'Bollen dag', combat: 'Strijdlust', gcFinal: 'Geel eind', greenFinal: 'Groen eind', komFinal: 'Bollen eind', superComb: 'Supercombatief', team: 'Ploegen' };
   h += '<div class="card"><h2>Jouw punten</h2><table>' + Object.entries(keys).filter(([k]) => t.points[k]).map(([k, l]) => `<tr><td>${l}</td><td class="n">${t.points[k]}</td></tr>`).join('') + (t.capCut ? `<tr><td>Renner-plafond <span class="mut">(boven ${G.cfg.riderCap.from} per renner telt ${Math.round(G.cfg.riderCap.factor * 100)}%)</span></td><td class="n">−${t.capCut}</td></tr>` : '') + `<tr><td>Punten</td><td class="n">${t.raw ?? t.total}</td></tr><tr><td>Verwachtingsfactor <span class="mut">(${t.strengthRank}e sterkste draft)</span></td><td class="n">${fx(t.factor)}</td></tr><tr class="me"><td><b>Totaal</b></td><td class="n"><b>${t.total}</b></td></tr></table></div></div>`;
   return h;
@@ -1104,7 +1134,7 @@ function renderEnd() {
   h += '</table></div></div>';
   if (LASTLOG) h += stageResultHtml(LASTLOG);
   h += standingsHtml();
-  paint(h, 'end');
+  paint(h, 'end'); bindGcFull(renderEnd);
 }
 
 // ---------- online laag: inloggen, competities, lobby, synchroniseren met de server ----------
@@ -1377,7 +1407,7 @@ function statusBarHtml(up) {
     ? `<button class="waiting" id="btnReady" aria-disabled="true"><span class="btn-label">${readyLabel()}</span></button><button class="sec sm" id="btnEdit"><span class="btn-label">Toch nog wijzigen</span></button>`
     : `<button id="btnReady"><span class="btn-label">${readyLabel()}</span></button><div class="saved" id="saved">${ONLINE.savedTxt || (s.myPlan ? 'Concept bewaard' : 'Wijzigingen worden vanzelf bewaard')}</div>`;
   return `<div class="racebar"><div class="no"><small>Etappe</small><b>${up.no}</b></div>
-    <div class="mid"><div class="title"><h1>${SUB_NAME[st.type]}</h1><span class="pill ${fam}">${st.km} km</span><span class="mut">${weatherTxt(st.weather)}</span></div>
+    <div class="mid"><div class="title"><h1>${SUB_NAME[st.type]}</h1>${up.restBefore ? '<span class="pill restpill">na rustdag</span>' : ''}<span class="pill ${fam}">${st.km} km</span><span class="mut">${weatherTxt(st.weather)}</span></div>
       <div class="meta">${esc(s.comp.name)} · ritten ${TEMPO_TXT(t)}${dl ? ' · deadline ' + dl : ''}</div><div id="chips" class="chips">${playersChips()}</div></div>
     <div class="act">${deadline ? `<div class="clock"><small>${t && t.mode === 'ready' ? 'Uiterlijk over' : 'Vertrek over'}</small><span class="cd">${fmtLeft(deadline - Date.now())}</span></div>` : ''}<div class="btns">${btns}</div></div></div>`;
 }
