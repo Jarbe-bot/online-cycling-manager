@@ -53,7 +53,7 @@ const shots = process.argv[2] || '/tmp';
     if (st.no !== last && !st.ready) {
       last = st.no;
       if (st.no === 3) { await page.screenshot({ path: shots + '/o3-uitslag.png' }); await page.click('[data-tab="plan"]'); await page.screenshot({ path: shots + '/o4-plan.png' }); await page.click('[data-tab="stand"]'); await page.screenshot({ path: shots + '/o7-klassement.png' }); await page.click('[data-tab="plan"]'); }
-      await page.click('#btnReady'); rides++;
+      await page.evaluate(() => { if (TAB !== 'plan') $('btnReady').click(); }); await new Promise(r => setTimeout(r, 300)); await page.click('#btnReady'); rides++;
     } else await page.evaluate(() => openComp(ONLINE.compId, true));
   }
   await new Promise(r => setTimeout(r, 1500));

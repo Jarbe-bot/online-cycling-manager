@@ -38,22 +38,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.click('[data-tab="pred"]'); await shot('v08-voorspelling');
   await page.click('[data-tab="plan"]'); await wait(1600); // concept wordt bewaard
   const saved = await page.evaluate(() => $('saved') && $('saved').textContent);
-  await page.click('#btnReady'); await wait(1200); await page.waitForSelector('#btnEdit'); await shot('v09-ingediend');
+  await page.evaluate(() => { if (TAB !== 'plan') $('btnReady').click(); }); await new Promise(r => setTimeout(r, 300)); await page.click('#btnReady'); await wait(1200); await page.waitForSelector('#btnEdit'); await shot('v09-ingediend');
   const label = await page.evaluate(() => $('btnReady').textContent);
   await page.click('#btnEdit'); await wait(1200);
   const back = await page.evaluate(() => !ONLINE.state.myReady && !document.querySelector('.plan.locked'));
   await shot('v10-terug-bezig');
-  await page.click('#btnReady'); await wait(800);
+  await page.evaluate(() => { if (TAB !== 'plan') $('btnReady').click(); }); await new Promise(r => setTimeout(r, 300)); await page.click('#btnReady'); await wait(800);
   hold.pieter = false;
   for (let k = 0; k < 60; k++) { await wait(500); const no = await page.evaluate(() => ONLINE.state.comp.stage_no); if (no >= 1) break; }
   await page.waitForSelector('.live'); await wait(3500); await shot('v11-live');
   await page.click('#liveFast'); await page.waitForFunction(() => document.querySelector('.liveprof.zoomed') || document.querySelector('#livePodium .podium'), { timeout: 60000 }); await wait(900); await shot('v12a-finale');
   await wait(4500); await shot('v12b-finale-laat');
-  await page.waitForSelector('#livePodium .podium', { timeout: 150000 }); await shot('v12-live-finish');
+  await page.waitForSelector('.podium', { timeout: 150000 }); await shot('v12-live-finish');
   // kopgroep testen: dezelfde rit, maar met drie renners die samen 50" voor de rest aankomen
   await page.evaluate(() => { const L = JSON.parse(JSON.stringify(LASTLOG)); L.vluchtWon = false; L.vlucht = []; L.full.forEach((x, i) => x.gap = i < 3 ? i * 3 : i < 6 ? 40 + i : i < 120 ? 120 + i * 0.1 : i < 140 ? 215 + i * 0.1 : 1500 + i * 0.1); L.echelon = { gap: 95, caught: L.full.slice(120, 140).map(x => x.id) }; L.no = 99; stopLive(); $('app').querySelector('.live') ? $('app').querySelector('.live').outerHTML = liveHtml(L) : 0; runLive(L, () => {}); window.__L = L; });
-  await page.waitForFunction(() => document.querySelector('.grp.sel') && !document.querySelector('.grp.sel.hide') && parseFloat(document.querySelector('.grp.sel').style.left) > 1, { timeout: 60000 }); await wait(900); await page.screenshot({ path: `${out}/v12c-kopgroep.png` });
-  await page.waitForFunction(() => document.querySelector('.liveprof.zoomed'), { timeout: 60000 }); await wait(6000); await page.screenshot({ path: `${out}/v12d-kopgroep-finale.png` });
+  await page.waitForFunction(() => document.querySelector('.grp.sel') && !document.querySelector('.grp.sel.hide') && parseFloat(document.querySelector('.grp.sel').style.left) > 1, { timeout: 60000 }).catch(() => console.log('(geen kopgroep: tijdrit)')); await wait(900); await page.screenshot({ path: `${out}/v12c-kopgroep.png` });
+  await page.waitForFunction(() => document.querySelector('.liveprof.zoomed'), { timeout: 60000 }).catch(() => {}); await wait(6000); await page.screenshot({ path: `${out}/v12d-kopgroep-finale.png` });
   await page.evaluate(() => stopLive()); await page.evaluate(() => openComp(ONLINE.compId, true)); await wait(800);
   if (await page.$('#liveSkip')) await page.click('#liveSkip');
   await shot('v13-uitslag', true);

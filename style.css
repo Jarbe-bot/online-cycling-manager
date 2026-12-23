@@ -675,3 +675,9 @@ tr.newrow td { animation:newrow 1.8s var(--ease) both; }
 /* groepslabels op rijen (zie laneGroups) */
 #liveProf .ptv .grp { top:calc(var(--lane, 0) * 21px); transition:left .14s linear, top .35s var(--ease); }
 #liveProf .ptv .grp i { height:calc(150px - var(--lane, 0) * 21px); }
+
+/* na de uitslag: duidelijk door naar de volgende etappe */
+.nextcta { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:18px 0 8px; padding:16px 18px; border:1px solid var(--line); border-left:3px solid var(--acc); background:var(--s1); }
+.nextcta small { display:block; font-size:10.5px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:var(--mut); }
+.nextcta b { font-size:17px; }
+@media (max-width:640px) { .nextcta { flex-direction:column; align-items:stretch; } .nextcta button { width:100%; } }

@@ -250,7 +250,7 @@ const andList = a => a.length <= 1 ? a.join('') : a.length === 2 ? a.join(' en '
 // wat de hoofdknop zegt: indienen, of na het indienen op wie we nog wachten
 function readyLabel() {
   const s = ONLINE.state, others = s.players.filter(p => !p.me && !p.ready).map(p => esc(p.name));
-  if (!s.myReady) return 'Plan indienen <span class="arrow">→</span>';
+  if (!s.myReady) return TAB === 'plan' ? 'Plan indienen <span class="arrow">→</span>' : `Etappe ${(upcomingStage(G) || {}).no || ''} plannen <span class="arrow">→</span>`; // buiten het plan: eerst naar het plan, niet blind indienen
   return `<span class="waitdot"></span>${others.length ? 'Wachten op ' + andList(others) : s.comp.deadline ? 'Klaar · rit vertrekt straks' : 'Rit vertrekt'}`;
 }
 function updateStatusBits() {
@@ -274,7 +274,7 @@ function statusBarHtml(up) {
 }
 function bindStatusBar() {
   const b = $('btnReady'), e = $('btnEdit');
-  if (b) b.onclick = () => { if (!ONLINE.state.myReady) submitPlan(true); };
+  if (b) b.onclick = () => { if (ONLINE.state.myReady) return; if (TAB !== 'plan') { TAB = 'plan'; OPEN_REACT = null; renderStagePlan(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; } submitPlan(true); };
   if (e) e.onclick = unsubmit;
   tickClock();
 }
