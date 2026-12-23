@@ -54,6 +54,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   await page.evaluate(() => { const L = JSON.parse(JSON.stringify(LASTLOG)); L.vluchtWon = false; L.vlucht = []; L.full.forEach((x, i) => x.gap = i < 3 ? i * 3 : i < 6 ? 40 + i : i < 120 ? 120 + i * 0.1 : i < 140 ? 215 + i * 0.1 : 1500 + i * 0.1); L.echelon = { gap: 95, caught: L.full.slice(120, 140).map(x => x.id) }; L.no = 99; stopLive(); $('app').querySelector('.live') ? $('app').querySelector('.live').outerHTML = liveHtml(L) : 0; runLive(L, () => {}); window.__L = L; });
   await page.waitForFunction(() => document.querySelector('.grp.sel') && !document.querySelector('.grp.sel.hide') && parseFloat(document.querySelector('.grp.sel').style.left) > 1, { timeout: 60000 }).catch(() => console.log('(geen kopgroep: tijdrit)')); await wait(900); await page.screenshot({ path: `${out}/v12c-kopgroep.png` });
   await page.waitForFunction(() => document.querySelector('.liveprof.zoomed'), { timeout: 60000 }).catch(() => {}); await wait(6000); await page.screenshot({ path: `${out}/v12d-kopgroep-finale.png` });
+  // vlucht van de dag: een renner van mij erin, de vlucht haalt het, twee renners lossen
+  await page.evaluate(() => { stopLive(); const L = JSON.parse(JSON.stringify(LASTLOG)); const my = G.teams[G.human].riders.find(r => !r.out).id;
+    L.full = L.full.filter(x => x.id !== my); L.full.splice(2, 0, { id: my, gap: 0 }); L.full.forEach((x, i) => x.gap = [0, 2, 4, 6, 48, 75][i] ?? 300 + i * 0.1);
+    L.vlucht = L.full.slice(0, 6).map(x => x.id); L.vluchtWon = true; L.echelon = null; L.profile = L.profile === 'TT' ? 'H' : L.profile; L.no = 98;
+    $('app').querySelector('.live') ? $('app').querySelector('.live').outerHTML = liveHtml(L) : 0; runLive(L, () => {}); });
+  await page.waitForFunction(() => document.querySelector('#liveBreak') && !document.querySelector('#liveBreak.hide'), { timeout: 30000 }).catch(() => {}); await wait(2500);
+  await page.evaluate(() => { const e = document.querySelector('#liveBreak'); if (e) e.scrollIntoView({ block: 'center' }); }); await page.screenshot({ path: `${out}/v12e-vlucht.png` });
+  await page.click('#liveFast').catch(() => {}); await page.waitForFunction(() => document.querySelector('.bb-r.drop'), { timeout: 60000 }).catch(() => {}); await page.evaluate(() => { const e = document.querySelector('#liveBreak'); if (e) e.scrollIntoView({ block: 'center' }); }); await page.screenshot({ path: `${out}/v12f-vlucht-gelost.png` });
   await page.evaluate(() => stopLive()); await page.evaluate(() => openComp(ONLINE.compId, true)); await wait(800);
   if (await page.$('#liveSkip')) await page.click('#liveSkip');
   await shot('v13-uitslag', true);

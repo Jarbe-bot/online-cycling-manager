@@ -820,6 +820,7 @@ function liveHtml(s) {
   return `<div class="card live"><div class="live-top"><div class="row"><span class="onair">Live</span><span class="live-stage">Etappe ${s.no} · ${SUB_NAME[s.sub]}</span><span class="mut">${st.km || ''} km</span></div><div class="row"><button class="sec sm" id="liveFast"><span class="btn-label">Sneller ›</span></button><button class="sec sm" id="liveSkip"><span class="btn-label">Naar de uitslag <span class="arrow">→</span></span></button></div></div>
     <div class="liveprof" id="liveProf">${st.profile && st.profile.length ? profileTv(st, { h: 150, extra: groups }) : ''}<div class="livezoom" id="liveZoom"></div></div>
     <div class="live-hud"><div class="livekm" id="liveKm"></div><div class="hud-mid mut" id="liveMid"></div><div class="livegap" id="liveGap"></div></div>
+    ${!isTT && s.vlucht && s.vlucht.length ? '<div class="breakbar hide" id="liveBreak"></div>' : ''}
     <div class="lowerthird" id="liveLt"></div><div id="livePodium"></div>
     <div class="livefeed" id="liveFeed"></div></div>`;
 }
@@ -862,6 +863,7 @@ function runLive(s, onDone) {
   let p = 0, shown = 0, speed = 1, ended = false, best = null;
   const total = isTT ? 14000 : 26000, step = 120;
   const feed = $('liveFeed'), lt = $('liveLt');
+  const brk = vl ? breakSetup(s, st, km, won) : null;
   const showLt = e => {
     if (!lt) return;
     const [ic, kind] = liveIcon(e.html);
@@ -882,6 +884,7 @@ function runLive(s, onDone) {
     if (hold > 0) { hold -= step * speed; return; } // even stilstaan om het verslag te lezen
     p = Math.min(1.02, p + step / total * speed * (p >= startP ? 0.38 : 1));
     const pp = Math.min(1, p), left = Math.max(0, km * (1 - pp));
+    if (brk) brk.update(pp, gapAt(pp));
     const pel = $('grpPel'), vg = $('grpVl');
     if (pel) { pel.style.left = (pp * 100) + '%'; pel.classList.toggle('end', pp > 0.93); }
     const g = gapAt(pp);
@@ -893,7 +896,7 @@ function runLive(s, onDone) {
     if ($('liveKm')) $('liveKm').innerHTML = isTT ? `<small>Tijdrit</small>${best ? 'Hot seat' : 'Start'}` : pp >= 1 ? '<small>Etappe</small>Finish' : left < 1 ? `<small>Laatste kilometer</small>1 km<span class="flamme"></span>` : `<small>Nog te rijden</small>${Math.round(left)} km`;
     if ($('liveMid')) {
       if (isTT) $('liveMid').innerHTML = best ? `Beste tijd: <b>${esc(G.byId[best].name)}</b>` : 'De renners vertrekken een voor een.';
-      else { const nx = marks.find(m => m[0] > km * pp); const sgm = selAt(pp); $('liveMid').innerHTML = pp >= 1 ? '' : nx ? `Volgende: <b>${nx[1]}</b> op km ${nx[0]}` : sgm >= 4 ? `Finale · ${sel.n === 1 ? 'een renner alleen' : sel.n + ' renners'} voor het peloton` : `Finale · ${esc(st.finish || 'aankomst')}`; }
+      else { const nx = marks.find(m => m[0] > km * pp); const sgm = selAt(pp); $('liveMid').innerHTML = pp >= 1 ? '' : nx ? `Volgende: <b>${nx[1]}</b> op km ${nx[0]}` : sgm >= 4 ? `Finale · ${sel.n === 1 ? 'een renner alleen' : sel.n + ' renners'} voor het peloton` : (gapAt(pp) || 0) >= 5 ? 'Finale · de vlucht is nog voorop' : `Finale · ${esc(st.finish || 'aankomst')}`; }
     }
     const sg = selAt(pp);
     if (GR) GR.show.forEach((grp, k) => {
@@ -938,6 +941,32 @@ function laneGroups() {
     if (!free(l, sp)) { l = 0; while (!free(l, sp)) l++; }
     (lanes[l] = lanes[l] || []).push(sp); e.dataset.lane = l; e.style.setProperty('--lane', l);
   });
+}
+// de vlucht van de dag, de hele rit in beeld: wie erin zit (jouw renners eerst en in het geel), het gat, wie aanvalt of lost, en wanneer ze gegrepen worden
+function breakSetup(s, st, km, won) {
+  const el = $('liveBreak'); if (!el) return null;
+  const F = s.full || [], ids = s.vlucht.slice(), posOf = {}; F.forEach((x, i) => posOf[x.id] = x);
+  const mine = id => G.byId[id] && G.byId[id].teamIdx === G.human;
+  ids.sort((a, b) => mine(b) - mine(a) || (posOf[a] ? posOf[a].gap : 9e9) - (posOf[b] ? posOf[b].gap : 9e9));
+  const lastClimb = (st.climbKm || []).filter(k => k < km - 2).slice(-1)[0];
+  const lead = Math.min(...ids.map(id => posOf[id] ? posOf[id].gap || 0 : 9e9));
+  // wie verloor in de vlucht (later dan 25" na de eerste vluchter binnen) en wie viel aan vanuit de vlucht
+  const drop = {}, atk = {};
+  if (won) ids.forEach(id => { const x = posOf[id]; if (x && (x.gap || 0) - lead > 25) drop[id] = (lastClimb != null && lastClimb > km * 0.5 ? lastClimb - 4 : km * 0.82) / km; });
+  (s.attacks || []).filter(a => ids.includes(a.id) && a.at).forEach(a => atk[a.id] = Math.min(atk[a.id] || 9, a.at / km));
+  const caughtAt = 0.86, mineIn = ids.filter(mine);
+  el.innerHTML = `<div class="bb-head"><span class="bb-t">Vlucht van de dag · ${ids.length}</span><span class="bb-me">${mineIn.length ? 'Met ' + mineIn.map(id => esc(shortName(G.byId[id].name))).join(' en ') : 'Geen renner van jou mee'}</span><span class="bb-gap" id="bbGap"></span></div><div class="bb-list">` +
+    ids.map(id => { const r = G.byId[id], t = G.teams[r.teamIdx] || {}; return `<span class="bb-r${mine(id) ? ' me' : ''}" id="bb${id}">${jerseySvg(t.color || '#64748b', t.color2 || '#fff', 'kit')}<b>${esc(shortName(r.name))}</b><i></i></span>`; }).join('') + '</div>';
+  return {
+    update(pp, g) {
+      el.classList.toggle('hide', pp < 0.06);
+      const caught = !won && pp >= caughtAt;
+      el.classList.toggle('caught', caught);
+      const gEl = $('bbGap'); if (gEl) gEl.innerHTML = caught ? `Ingelopen op ${Math.round(km * (1 - caughtAt))} km van de meet` : g != null ? `voorsprong <b>${fmtT(g)}</b>` : '';
+      ids.forEach(id => { const c = $('bb' + id); if (!c) return; const d = drop[id] != null && pp >= drop[id], a = atk[id] != null && pp >= atk[id] && pp < atk[id] + 0.05;
+        c.classList.toggle('drop', d); c.classList.toggle('atk', a); const tag = c.querySelector('i'); if (tag) tag.textContent = d ? 'gelost' : a ? 'valt aan' : ''; });
+    }
+  };
 }
 function groupsOf(s, st, km) {
   const F = s.full || [], cl = [];

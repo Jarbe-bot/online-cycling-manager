@@ -681,3 +681,23 @@ tr.newrow td { animation:newrow 1.8s var(--ease) both; }
 .nextcta small { display:block; font-size:10.5px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; color:var(--mut); }
 .nextcta b { font-size:17px; }
 @media (max-width:640px) { .nextcta { flex-direction:column; align-items:stretch; } .nextcta button { width:100%; } }
+
+/* vlucht van de dag in de live-uitzending */
+.breakbar { margin:0 16px 12px; padding:10px 12px; border:1px solid var(--line); border-left:3px solid var(--acc); background:var(--s1); transition:opacity .5s var(--ease), filter .5s; }
+.breakbar.hide { display:none; }
+.breakbar.caught { opacity:.55; filter:grayscale(.7); border-left-color:var(--line2); }
+.bb-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 14px; margin-bottom:8px; }
+.bb-t { font-size:11px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; }
+.bb-me { font-size:12.5px; color:var(--mut); }
+.bb-gap { margin-left:auto; font-size:12.5px; color:var(--mut); } .bb-gap b { color:var(--txt); font-size:14px; }
+.bb-list { display:flex; flex-wrap:wrap; gap:6px; }
+.bb-r { display:inline-flex; align-items:center; gap:6px; padding:4px 9px 4px 6px; border:1px solid var(--line); background:var(--s2); font-size:12.5px; transition:opacity .4s, background .3s, border-color .3s; }
+.bb-r .kit { width:16px; height:17px; }
+.bb-r i { font-style:normal; font-size:10px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; color:var(--mut); }
+.bb-r i:empty { display:none; }
+.bb-r.me { border-color:var(--acc); background:rgba(255,211,26,.1); }
+.bb-r.me b { color:var(--acc); }
+.bb-r.atk { border-color:var(--acc); animation:atkpulse 1s var(--ease) infinite alternate; }
+.bb-r.atk i { color:var(--acc); }
+.bb-r.drop { opacity:.45; text-decoration:line-through; text-decoration-color:rgba(255,255,255,.35); }
+@keyframes atkpulse { to { box-shadow:0 0 0 3px rgba(255,211,26,.22); } }
