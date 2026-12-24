@@ -60,6 +60,17 @@ function teamSheet(idx) {
 }
 function bindGcFull(redraw) {
   document.querySelectorAll('tr[data-team]').forEach(tr => tr.onclick = () => teamSheet(+tr.dataset.team)); document.querySelectorAll('[data-gcmine]').forEach(b => b.onclick = () => { GC_MINE = b.dataset.gcmine === '1'; redraw(); }); }
+// de maker kan het speeltempo ook tijdens het spel wijzigen
+function tempoCardHtml() {
+  const c = ONLINE.state && ONLINE.state.comp;
+  if (!c || !c.owner || typeof tempoFields !== 'function') return '';
+  return `<div class="card" id="tempoCard"><h2>Speeltempo <span class="mut">alleen jij als maker</span></h2>${tempoFields(c.settings.tempo || {})}<div class="help mb12">De deadline van de rit die nu openstaat, blijft staan; nieuwe uren gelden vanaf de volgende rit.</div><button class="sec" id="btnTempo"><span class="btn-label">Bewaren</span></button></div>`;
+}
+function bindTempoCard() {
+  if (!$('btnTempo')) return;
+  bindTempo();
+  $('btnTempo').onclick = async () => { const c = ONLINE.state.comp; try { await api('settings', { id: c.id, settings: { tempo: readTempo() } }); toast('Speeltempo bewaard'); openComp(c.id, true); } catch (e) { notify(e.message); } };
+}
 function standingsHtml() {
   const ranked = G.teams.slice().sort((a, b) => b.total - a.total), top = Math.max(1, ranked[0].total);
   const cl = classificationsFor();

@@ -6,7 +6,7 @@ let now = new Date('2026-12-22T10:00:00Z');
 const at = (u, a, i) => handle(a, i, u, now);
 
 (async () => {
-  const { id, code } = await at(A, 'create', { name: 'Testronde', teamName: 'Jarne Racing', settings: { tempo: { mode: 'daily', time: '20:00' }, pickMinutes: 30 } });
+  const { id, code } = await at(A, 'create', { name: 'Testronde', teamName: 'Jarne Racing', settings: { tempo: { mode: 'daily', time: '20:00', early: true }, pickMinutes: 30 } });
   await at(B, 'join', { code, teamName: 'Bart Cycling' });
   await at(C, 'join', { code: code.toLowerCase(), teamName: 'Team Pieter' });
   let s = await at(A, 'state', { id });

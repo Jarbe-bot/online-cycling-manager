@@ -8,7 +8,7 @@ Draft je ploeg, stippel per rit je tactiek uit en rij een grote ronde van 21 eta
 - **Ploegen**: elke speler kiest een ploegnaam en twee kleuren (aan te passen in de lobby). De AI-ploegen hebben verzonnen namen en vaste kleuren; lijkt een AI-kleur te hard op die van een speler, dan krijgt die AI-ploeg een andere kleur.
 - **Competitie**: de maker kiest het speeltempo (elke dag om een vast uur, om de zoveel minuten, of zodra iedereen klaar is) en de tijd per pick. Vrienden doen mee met de code of de uitnodigingslink. Lege plaatsen tot 20 ploegen worden AI-ploegen.
 - **Draft**: wie aan de beurt is, krijgt een klok. Wie niet op tijd kiest, laat zijn assistent kiezen.
-- **Ritten**: plannen blijven verborgen tot de rit gereden is. De rit start zodra iedereen klaar is of de deadline voorbij is. Wie niets indient, laat zijn assistent-ploegleider rijden.
+- **Ritten**: plannen blijven verborgen tot de rit gereden is. De rit start zodra iedereen klaar is of de deadline voorbij is. Bij **vaste uren** vertrekt de rit altijd op het vaste uur, ook als iedereen al klaar is; met het vinkje **Meteen rijden als iedereen klaar is** vertrekt hij vroeger. De maker kan het speeltempo ook tijdens het spel wijzigen (tab Klassementen); de deadline van de openstaande rit blijft staan. Wie niets indient, laat zijn assistent-ploegleider rijden.
 - **De server is de enige waarheid**: hij bewaart alleen de seed, de picks en de plannen, en speelt het spel daaruit opnieuw af. Ritten en verlopen picks worden afgehandeld zodra iemand het spel opent, en ook één keer per dag door een geplande taak.
 
 ## Installeren (eenmalig)

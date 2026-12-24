@@ -1,7 +1,7 @@
 // ---------- online laag: inloggen, competities, lobby, synchroniseren met de server ----------
 const ONLINE = { sb: null, token: null, user: null, testUser: null, comp: null, state: null, poll: null, lastKey: '', compId: null };
 const DAYS = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
-const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `om ${(t.times || [t.time]).join(', ')}${t.days && t.days.length < 7 ? ' op ' + t.days.map(d => DAYS[d - 1]).join(', ') : ', elke dag'}` : t.mode === 'interval' ? `elke ${t.minutes >= 60 && t.minutes % 60 === 0 ? (t.minutes / 60) + ' uur' : t.minutes + ' minuten'}` : `zodra iedereen klaar is (uiterlijk na ${t.maxHours} uur)`;
+const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `om ${(t.times || [t.time]).join(', ')}${t.days && t.days.length < 7 ? ' op ' + t.days.map(d => DAYS[d - 1]).join(', ') : ', elke dag'}${t.early ? ', of meteen als iedereen klaar is' : ''}` : t.mode === 'interval' ? `elke ${t.minutes >= 60 && t.minutes % 60 === 0 ? (t.minutes / 60) + ' uur' : t.minutes + ' minuten'}` : `zodra iedereen klaar is (uiterlijk na ${t.maxHours} uur)`;
 // speeltempo kiezen: vaste uren (meerdere per dag, gekozen dagen), om de zoveel tijd, of zodra iedereen klaar is
 function tempoFields(t = { mode: 'daily', times: ['20:00'] }) {
   const times = (t.times || (t.time ? [t.time] : ['20:00'])).join(', '), days = t.days || [1, 2, 3, 4, 5, 6, 7];
@@ -9,15 +9,16 @@ function tempoFields(t = { mode: 'daily', times: ['20:00'] }) {
     <div id="tmDaily"><label class="field"><span>Uren</span><input id="tmTimes" value="${times}" placeholder="12:00, 18:00, 21:00"></label><div class="field"><span>Dagen</span><div class="daypick">${DAYS.map((d, i) => `<label><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}><span>${d}</span></label>`).join('')}</div></div><div class="help mb12">Eén of meer uren, gescheiden door komma's. Bijvoorbeeld 12:00, 18:00, 21:00 voor drie ritten per dag.</div></div>
     <label id="tmInt" class="field hide"><span>Minuten tussen twee ritten</span><input id="tmMin" type="number" min="1" value="${t.minutes || 60}"></label>
     <label id="tmReady" class="field hide"><span>Uiterlijk na (uren)</span><input id="tmMax" type="number" min="1" value="${t.maxHours || 48}"></label>
-    <div class="help mb12">Zijn alle spelers klaar, dan wordt de rit altijd meteen gereden.</div>`;
+    <label id="tmWait" class="check mb8"><input type="checkbox" id="tmWaitCb"${t.mode === 'daily' && t.early ? ' checked' : ''}><span>Meteen rijden als iedereen klaar is</span></label>
+    <div class="help mb12" id="tmHelp"></div>`;
 }
-function bindTempo() { const sync = () => { const v = $('tm').value; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); }; $('tm').onchange = sync; sync(); }
+function bindTempo() { const sync = () => { const v = $('tm').value, e = $('tmWaitCb').checked; $('tmWait').classList.toggle('hide', v !== 'daily'); $('tmHelp').textContent = v !== 'daily' ? 'Zijn alle spelers klaar, dan wordt de rit meteen gereden.' : e ? 'Zijn alle spelers klaar, dan vertrekt de rit meteen. Anders op het vaste uur; wie dan niet ingediend heeft, laat zijn assistent rijden.' : 'De rit vertrekt altijd op het vaste uur, ook als iedereen al klaar is. Tot dan kun je je plan nog aanpassen.'; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); }; $('tm').onchange = sync; $('tmWaitCb').onchange = sync; sync(); }
 function readTempo() {
   const v = $('tm').value;
   if (v === 'interval') return { mode: 'interval', minutes: +$('tmMin').value };
   if (v === 'ready') return { mode: 'ready', maxHours: +$('tmMax').value };
   const times = $('tmTimes').value.split(/[,; ]+/).map(x => x.trim().replace('.', ':').replace(/^(\d):/, '0$1:')).filter(Boolean);
-  return { mode: 'daily', times, days: [...document.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => +c.dataset.day) };
+  return { mode: 'daily', times, days: [...document.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => +c.dataset.day), early: $('tmWaitCb').checked };
 }
 const STATUS_TXT = { lobby: 'Wacht op start', draft: 'Draft bezig', tour: 'Ronde bezig', done: 'Afgelopen' };
 // ploegkleuren tonen
@@ -251,7 +252,7 @@ const andList = a => a.length <= 1 ? a.join('') : a.length === 2 ? a.join(' en '
 function readyLabel() {
   const s = ONLINE.state, others = s.players.filter(p => !p.me && !p.ready).map(p => esc(p.name));
   if (!s.myReady) return TAB === 'plan' ? 'Plan indienen <span class="arrow">→</span>' : `Etappe ${(upcomingStage(G) || {}).no || ''} plannen <span class="arrow">→</span>`; // buiten het plan: eerst naar het plan, niet blind indienen
-  return `<span class="waitdot"></span>${others.length ? 'Wachten op ' + andList(others) : s.comp.deadline ? 'Klaar · rit vertrekt straks' : 'Rit vertrekt'}`;
+  return `<span class="waitdot"></span>${others.length ? 'Wachten op ' + andList(others) : s.comp.settings.tempo && s.comp.settings.tempo.mode === 'daily' && !s.comp.settings.tempo.early && s.comp.deadline ? 'Iedereen klaar · rit om ' + new Date(s.comp.deadline).toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Brussels' }) : s.comp.deadline ? 'Klaar · rit vertrekt straks' : 'Rit vertrekt'}`;
 }
 function updateStatusBits() {
   const el = document.getElementById('chips'); if (el) el.innerHTML = playersChips();

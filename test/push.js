@@ -18,7 +18,7 @@ const simplePlan = team => ({ roles: Object.fromEntries(team.riders.map((r, i) =
   const cfg2 = await new Promise(r => config({}, { setHeader() { }, status: () => ({ json: r }) }));
   assert.ok(cfg.push && cfg.push.length > 60 && cfg.push === cfg2.push, 'publieke sleutel');
 
-  const { id, code } = await at(A, 'create', { name: 'Pushronde', teamName: 'Jarne Racing', settings: { tempo: { mode: 'daily', times: ['20:00'] }, pickMinutes: 60 } });
+  const { id, code } = await at(A, 'create', { name: 'Pushronde', teamName: 'Jarne Racing', settings: { tempo: { mode: 'daily', early: true, times: ['20:00'] }, pickMinutes: 60 } });
   await at(B, 'join', { code, teamName: 'Bart Cycling' });
   await at(C, 'join', { code, teamName: 'Team Pieter' });
   await at(A, 'pushSub', { sub: fakeSub('jarne') });
@@ -54,22 +54,22 @@ const simplePlan = team => ({ roles: Object.fromEntries(team.riders.map((r, i) =
   assert.equal(got(A, /Iedereen wacht op jou/).length, 1);
   assert.equal(got(B, /Iedereen wacht/).length, 0);
   const st = await at(A, 'state', { id }); await at(A, 'plan', { id, stageNo: 1, plan: simplePlan(st.game.teams[st.myTeam]), ready: true });
-  const ride = got(A, /^Etappe 1:/);
+  const ride = got(A, /^Etappe 1 is gereden/);
   assert.equal(ride.length, 1, 'uitslag van rit 1');
-  assert.equal(got(B, /^Etappe 1:/).length, 1);
+  assert.equal(got(B, /^Etappe 1 is gereden/).length, 1);
   console.log('voorbeeld:', ride[0].title, '|', ride[0].body);
 
   // rit 2: niemand dient in, de klok rijdt de rit op de deadline
   s = await at(A, 'state', { id });
   now = new Date(new Date(s.comp.deadline).getTime() + 2 * 60000);
   await at(A, 'tick', {}); await at(A, 'tick', {});
-  assert.equal(got(B, /^Etappe 2:/).length, 1, 'rit 2 gereden door de klok, één melding');
+  assert.equal(got(B, /^Etappe 2 is gereden/).length, 1, 'rit 2 gereden door de klok, één melding');
 
   // afmelden: daarna niets meer
   await at(B, 'pushUnsub', { endpoint: 'https://push.example.com/bart' });
   const before = got(B, /./).length;
   s = await at(A, 'state', { id }); now = new Date(new Date(s.comp.deadline).getTime() + 60000); await at(A, 'tick', {});
   assert.equal(got(B, /./).length, before, 'afgemeld toestel krijgt niets');
-  assert.equal(got(A, /^Etappe 3:/).length, 1);
+  assert.equal(got(A, /^Etappe 3 is gereden/).length, 1);
   console.log('meldingen in totaal:', log().length, '| PUSH OK');
 })().catch(e => { console.error('FOUT', e); process.exit(1); });

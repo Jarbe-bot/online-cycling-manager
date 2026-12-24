@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0c0e">
 <title>Wielermanager</title>
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=2612232156">
+<link rel="stylesheet" href="/style.css?v=2612241438">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,9 +17,9 @@
 <body>
 <header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>
 <main id="app"><div class="loading"><span></span></div></main>
-<footer class="build">Versie 23/12 21:56</footer>
+<footer class="build">Versie 24/12 14:38</footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/engine.js?v=2612232156"></script>
+<script src="/engine.js?v=2612241438"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -721,12 +721,13 @@ function renderStagePlan() {
   if (TAB === 'res') body = liveNow ? liveHtml(LASTLOG) : `<div class="row mb12"><span class="mut">Uitslag van</span>${resPick}${shownLog === LASTLOG ? '<button class="sec sm" id="liveAgain"><span class="btn-label">▶ Rit opnieuw bekijken</span></button>' : ''}</div>` + stageResultHtml(shownLog) + (ONLINE.state.myReady ? '' : `<div class="nextcta"><div><small>Volgende</small><b>${up.restBefore ? 'Rustdag, dan ' : ''}Etappe ${up.no} · ${SUB_NAME[up.stage.type]}</b></div><button id="toPlan"><span class="btn-label">Etappe ${up.no} plannen <span class="arrow">→</span></span></button></div>`);
   else if (TAB === 'info') body = stageInfoHtml(up);
   else if (TAB === 'pred') body = predictionHtml(up);
-  else if (TAB === 'stand') body = standingsHtml();
+  else if (TAB === 'stand') body = standingsHtml() + tempoCardHtml();
   else body = planHtml(up);
   const tabChanged = LASTTAB !== TAB; LASTTAB = TAB;
   paint(statusBarHtml(up) + `<nav class="tabs">${tabs.map(([k, l]) => `<button class="tab${TAB === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</nav><div class="${tabChanged ? 'tabpane' : ''}">${body}</div>`, 'tour' + up.no);
   qa('[data-tab]').forEach(b => b.onclick = () => { TAB = b.dataset.tab; OPEN_REACT = null; renderStagePlan(); window.scrollTo(0, 0); });
   bindGcFull(() => { renderStagePlan(); });
+  bindTempoCard();
   if ($('toPlan')) $('toPlan').onclick = () => { TAB = 'plan'; OPEN_REACT = null; renderStagePlan(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   { const tb = document.querySelector('.tabs'), on = document.querySelector('.tab.on'); if (tb && on) tb.scrollLeft = on.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2; }
   bindStatusBar();
@@ -1105,6 +1106,17 @@ function teamSheet(idx) {
 }
 function bindGcFull(redraw) {
   document.querySelectorAll('tr[data-team]').forEach(tr => tr.onclick = () => teamSheet(+tr.dataset.team)); document.querySelectorAll('[data-gcmine]').forEach(b => b.onclick = () => { GC_MINE = b.dataset.gcmine === '1'; redraw(); }); }
+// de maker kan het speeltempo ook tijdens het spel wijzigen
+function tempoCardHtml() {
+  const c = ONLINE.state && ONLINE.state.comp;
+  if (!c || !c.owner || typeof tempoFields !== 'function') return '';
+  return `<div class="card" id="tempoCard"><h2>Speeltempo <span class="mut">alleen jij als maker</span></h2>${tempoFields(c.settings.tempo || {})}<div class="help mb12">De deadline van de rit die nu openstaat, blijft staan; nieuwe uren gelden vanaf de volgende rit.</div><button class="sec" id="btnTempo"><span class="btn-label">Bewaren</span></button></div>`;
+}
+function bindTempoCard() {
+  if (!$('btnTempo')) return;
+  bindTempo();
+  $('btnTempo').onclick = async () => { const c = ONLINE.state.comp; try { await api('settings', { id: c.id, settings: { tempo: readTempo() } }); toast('Speeltempo bewaard'); openComp(c.id, true); } catch (e) { notify(e.message); } };
+}
 function standingsHtml() {
   const ranked = G.teams.slice().sort((a, b) => b.total - a.total), top = Math.max(1, ranked[0].total);
   const cl = classificationsFor();
@@ -1141,7 +1153,7 @@ function renderEnd() {
 // ---------- online laag: inloggen, competities, lobby, synchroniseren met de server ----------
 const ONLINE = { sb: null, token: null, user: null, testUser: null, comp: null, state: null, poll: null, lastKey: '', compId: null };
 const DAYS = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
-const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `om ${(t.times || [t.time]).join(', ')}${t.days && t.days.length < 7 ? ' op ' + t.days.map(d => DAYS[d - 1]).join(', ') : ', elke dag'}` : t.mode === 'interval' ? `elke ${t.minutes >= 60 && t.minutes % 60 === 0 ? (t.minutes / 60) + ' uur' : t.minutes + ' minuten'}` : `zodra iedereen klaar is (uiterlijk na ${t.maxHours} uur)`;
+const TEMPO_TXT = t => !t ? '' : t.mode === 'daily' ? `om ${(t.times || [t.time]).join(', ')}${t.days && t.days.length < 7 ? ' op ' + t.days.map(d => DAYS[d - 1]).join(', ') : ', elke dag'}${t.early ? ', of meteen als iedereen klaar is' : ''}` : t.mode === 'interval' ? `elke ${t.minutes >= 60 && t.minutes % 60 === 0 ? (t.minutes / 60) + ' uur' : t.minutes + ' minuten'}` : `zodra iedereen klaar is (uiterlijk na ${t.maxHours} uur)`;
 // speeltempo kiezen: vaste uren (meerdere per dag, gekozen dagen), om de zoveel tijd, of zodra iedereen klaar is
 function tempoFields(t = { mode: 'daily', times: ['20:00'] }) {
   const times = (t.times || (t.time ? [t.time] : ['20:00'])).join(', '), days = t.days || [1, 2, 3, 4, 5, 6, 7];
@@ -1149,15 +1161,16 @@ function tempoFields(t = { mode: 'daily', times: ['20:00'] }) {
     <div id="tmDaily"><label class="field"><span>Uren</span><input id="tmTimes" value="${times}" placeholder="12:00, 18:00, 21:00"></label><div class="field"><span>Dagen</span><div class="daypick">${DAYS.map((d, i) => `<label><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}><span>${d}</span></label>`).join('')}</div></div><div class="help mb12">Eén of meer uren, gescheiden door komma's. Bijvoorbeeld 12:00, 18:00, 21:00 voor drie ritten per dag.</div></div>
     <label id="tmInt" class="field hide"><span>Minuten tussen twee ritten</span><input id="tmMin" type="number" min="1" value="${t.minutes || 60}"></label>
     <label id="tmReady" class="field hide"><span>Uiterlijk na (uren)</span><input id="tmMax" type="number" min="1" value="${t.maxHours || 48}"></label>
-    <div class="help mb12">Zijn alle spelers klaar, dan wordt de rit altijd meteen gereden.</div>`;
+    <label id="tmWait" class="check mb8"><input type="checkbox" id="tmWaitCb"${t.mode === 'daily' && t.early ? ' checked' : ''}><span>Meteen rijden als iedereen klaar is</span></label>
+    <div class="help mb12" id="tmHelp"></div>`;
 }
-function bindTempo() { const sync = () => { const v = $('tm').value; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); }; $('tm').onchange = sync; sync(); }
+function bindTempo() { const sync = () => { const v = $('tm').value, e = $('tmWaitCb').checked; $('tmWait').classList.toggle('hide', v !== 'daily'); $('tmHelp').textContent = v !== 'daily' ? 'Zijn alle spelers klaar, dan wordt de rit meteen gereden.' : e ? 'Zijn alle spelers klaar, dan vertrekt de rit meteen. Anders op het vaste uur; wie dan niet ingediend heeft, laat zijn assistent rijden.' : 'De rit vertrekt altijd op het vaste uur, ook als iedereen al klaar is. Tot dan kun je je plan nog aanpassen.'; $('tmDaily').classList.toggle('hide', v !== 'daily'); $('tmInt').classList.toggle('hide', v !== 'interval'); $('tmReady').classList.toggle('hide', v !== 'ready'); }; $('tm').onchange = sync; $('tmWaitCb').onchange = sync; sync(); }
 function readTempo() {
   const v = $('tm').value;
   if (v === 'interval') return { mode: 'interval', minutes: +$('tmMin').value };
   if (v === 'ready') return { mode: 'ready', maxHours: +$('tmMax').value };
   const times = $('tmTimes').value.split(/[,; ]+/).map(x => x.trim().replace('.', ':').replace(/^(\d):/, '0$1:')).filter(Boolean);
-  return { mode: 'daily', times, days: [...document.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => +c.dataset.day) };
+  return { mode: 'daily', times, days: [...document.querySelectorAll('[data-day]')].filter(c => c.checked).map(c => +c.dataset.day), early: $('tmWaitCb').checked };
 }
 const STATUS_TXT = { lobby: 'Wacht op start', draft: 'Draft bezig', tour: 'Ronde bezig', done: 'Afgelopen' };
 // ploegkleuren tonen
@@ -1391,7 +1404,7 @@ const andList = a => a.length <= 1 ? a.join('') : a.length === 2 ? a.join(' en '
 function readyLabel() {
   const s = ONLINE.state, others = s.players.filter(p => !p.me && !p.ready).map(p => esc(p.name));
   if (!s.myReady) return TAB === 'plan' ? 'Plan indienen <span class="arrow">→</span>' : `Etappe ${(upcomingStage(G) || {}).no || ''} plannen <span class="arrow">→</span>`; // buiten het plan: eerst naar het plan, niet blind indienen
-  return `<span class="waitdot"></span>${others.length ? 'Wachten op ' + andList(others) : s.comp.deadline ? 'Klaar · rit vertrekt straks' : 'Rit vertrekt'}`;
+  return `<span class="waitdot"></span>${others.length ? 'Wachten op ' + andList(others) : s.comp.settings.tempo && s.comp.settings.tempo.mode === 'daily' && !s.comp.settings.tempo.early && s.comp.deadline ? 'Iedereen klaar · rit om ' + new Date(s.comp.deadline).toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Brussels' }) : s.comp.deadline ? 'Klaar · rit vertrekt straks' : 'Rit vertrekt'}`;
 }
 function updateStatusBits() {
   const el = document.getElementById('chips'); if (el) el.innerHTML = playersChips();
