@@ -27,6 +27,7 @@ function restGain() { const up = typeof upcomingStage === 'function' && G ? upco
 const stamOf = r => Math.min(100, r.stamina + restGain());
 // v12: de schaduwkopman en de beschermde kopman werken nu echt zo
 const ROLE_HELP_V12 = { shadow: 'Rijdt mee als laatste helper van je kopman in de finale (dat kost hem een beetje van zijn eigen kans). Valt je kopman weg door een val, een slechte dag of de tweede waaier, dan rijden je knechten voortaan voor hem.', beschermd: 'Zit vooraan genoeg om uit valpartijen en waaiers te blijven, maar geeft geen trap te veel. Zet er knechten bij (bij die knechten: Werkt voor) voor extra bescherming: minder kans op een val of de tweede waaier, en minder tijdverlies als het toch misgaat (tot 3 knechten).' };
+const V13 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 13; };
 const V12 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 12; };
 const V9 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 9; };
 const V5 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 5; };

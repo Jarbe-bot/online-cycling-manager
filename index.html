@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0c0e">
 <title>Wielermanager</title>
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=2612232129">
+<link rel="stylesheet" href="/style.css?v=2612232156">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,9 +17,9 @@
 <body>
 <header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>
 <main id="app"><div class="loading"><span></span></div></main>
-<footer class="build">Versie 23/12 21:29</footer>
+<footer class="build">Versie 23/12 21:56</footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/engine.js?v=2612232129"></script>
+<script src="/engine.js?v=2612232156"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -299,6 +299,7 @@ function restGain() { const up = typeof upcomingStage === 'function' && G ? upco
 const stamOf = r => Math.min(100, r.stamina + restGain());
 // v12: de schaduwkopman en de beschermde kopman werken nu echt zo
 const ROLE_HELP_V12 = { shadow: 'Rijdt mee als laatste helper van je kopman in de finale (dat kost hem een beetje van zijn eigen kans). Valt je kopman weg door een val, een slechte dag of de tweede waaier, dan rijden je knechten voortaan voor hem.', beschermd: 'Zit vooraan genoeg om uit valpartijen en waaiers te blijven, maar geeft geen trap te veel. Zet er knechten bij (bij die knechten: Werkt voor) voor extra bescherming: minder kans op een val of de tweede waaier, en minder tijdverlies als het toch misgaat (tot 3 knechten).' };
+const V13 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 13; };
 const V12 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 12; };
 const V9 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 9; };
 const V5 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 5; };
@@ -1107,7 +1108,7 @@ function bindGcFull(redraw) {
 function standingsHtml() {
   const ranked = G.teams.slice().sort((a, b) => b.total - a.total), top = Math.max(1, ranked[0].total);
   const cl = classificationsFor();
-  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb8">Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer. Tik op een ploeg om haar renners en punten te zien.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="clickrow${t.human ? ' me' : ''}" data-team="${t.idx}" title="Bekijk de renners van ${esc(t.name)}"><td class="pos">${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' <span class="mut">· speler</span>' : ''}<div class="mgr-bar"><div style="width:${(t.total / top * 100).toFixed(1)}%"></div></div></td><td class="n mut">${t.raw ?? t.total}</td><td class="n" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
+  let h = '<div class="grid wide"><div class="card"><h2>Managers</h2><div class="mut mb8">' + (V13() ? 'Punten × verwachtingsfactor = totaal. Alleen een ploeg die duidelijk sterker is dan de rest (zoals met een superster) krijgt een factor onder 1; alle andere ploegen ×1,00.' : 'Punten × verwachtingsfactor = totaal. Een sterke draft krijgt iets minder per punt, een zwakke iets meer.') + ' Tik op een ploeg om haar renners en punten te zien.</div><div class="scroll"><table><tr><th></th><th>Ploeg</th><th class="n">Ptn</th><th class="n">Factor</th><th class="n">Totaal</th></tr>' + ranked.map((t, i) => `<tr class="clickrow${t.human ? ' me' : ''}" data-team="${t.idx}" title="Bekijk de renners van ${esc(t.name)}"><td class="pos">${i + 1}</td><td>${teamTag(t.idx)}${t.player ? ' <span class="mut">· speler</span>' : ''}<div class="mgr-bar"><div style="width:${(t.total / top * 100).toFixed(1)}%"></div></div></td><td class="n mut">${t.raw ?? t.total}</td><td class="n" style="color:${(t.factor || 1) < 1 ? 'var(--red)' : (t.factor || 1) > 1 ? 'var(--grn)' : 'var(--mut)'}">${fx(t.factor)}</td><td class="n"><b>${t.total}</b></td></tr>`).join('') + '</table></div></div>';
   const line = (r, i, v) => `<tr class="${r.teamIdx === G.human ? 'me' : ''}"><td class="pos">${i + 1}</td><td><b>${esc(r.name)}</b></td><td class="mut">${teamTag(r.teamIdx)}</td><td class="n">${v}</td></tr>`;
   if (cl) {
     const l = cl.gc[0].gcTime;

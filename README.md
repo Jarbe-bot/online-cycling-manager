@@ -91,6 +91,7 @@ Elke competitie onthoudt met welke versie van de spelmotor ze gemaakt werd (`eng
 - **v10** (nieuwe competities): de verwachtingsfactor rekent met de gemeten punten per renner (riders-v10.json, `node data/waarde.js 400 engines/v10.js riders-v10.json`). Een lead-out of tweede sprinter haalt zelf weinig punten en telt dus weinig mee; de oude maatstaf zei niets over de echte punten (samenhang 0,02, nu 0,22). Pure sprinters zonder heuvelbenen gaan niet meer in heuvelvluchten; sprinters met heuvelbenen nog af en toe voor het groen.
 - **v11** (nieuwe competities): een renner met een gelletje heeft 10 procentpunt meer kans om mee te springen in de vlucht (naast de +4% voor de rit).
 - **v12** (nieuwe competities): de schaduwkopman helpt zijn kopman in de finale (als 60% van een knecht, kost hem 2%) en neemt over als de kopman in de tweede waaier zit of pech heeft; knechten kunnen een beschermde kopman bewaken (per knecht, tot 3: 15% minder kans op de tweede waaier, 10% minder op een val, 15% minder tijdverlies); een knecht met een gelletje geeft 60% meer steun.
+- **v13** (nieuwe competities): de verwachtingsfactor geldt alleen nog voor uitschieters: een ploeg meer dan 1,5 standaardafwijking boven het gemiddelde krijgt 12% minder per standaardafwijking daarboven (hoogstens 20%); alle andere ploegen ×1,00, niemand krijgt een bonus. Gemeten: de ploeg met Pogačar wint 6% van de spellen (zonder factor 24%, met de oude factor 8%).
 
 ## De rennerslijst bijwerken
 

@@ -718,7 +718,11 @@ tr.clickrow { cursor:pointer; transition:background .2s; }
 tr.clickrow:hover td { background:rgba(255,255,255,.035); }
 .dlg:has(.teamsheet) { max-width:760px; width:min(760px, 94vw); }
 .teamsheet h3 { margin:6px 0 8px; }
-.teamsheet .ts-grid { display:grid; grid-template-columns:1.6fr 1fr; gap:22px; }
+.teamsheet .ts-grid { display:grid; grid-template-columns:minmax(0, 1.5fr) minmax(220px, 1fr); gap:22px; }
+.teamsheet table { width:100%; }
+.teamsheet .ts-grid > div { min-width:0; }
+.teamsheet td:first-child { max-width:0; width:52%; }
+.teamsheet td:first-child b, .teamsheet td .sm { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .teamsheet tr.out td { opacity:.55; }
 .teamsheet tr.tot td { border-top:1px solid var(--line2); }
 .teamsheet .dlg-body, .dlg:has(.teamsheet) .dlg-body { max-height:70vh; overflow:auto; }

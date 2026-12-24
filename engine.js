@@ -91,7 +91,8 @@ const DEFAULT_CONFIG = {
   // koershardheid: hoe meer ploegen het hard maken, hoe zwaarder de rit voor iedereen
   hardness: { base: 0.7, tempo: 0.05, hard_laat: 0.08, hard_vroeg: 0.14, max: 1.35, work: { tempo: 0.25, hard_laat: 0.4, hard_vroeg: 0.6 } },
   letReward: 0.7,
-  handicap: { perSd: 0.06, max: 0.12 }, // verwachtingsfactor op de managerpunten: per standaardafwijking boven (onder) het gemiddelde 6% minder (meer), hoogstens 12%
+  handicap: { perSd: 0.12, max: 0.2, from: 1.5 }, // v13: alleen een ploeg die duidelijk sterker is dan de rest (meer dan 1,5 standaardafwijking) krijgt een straf; de rest ×1,00
+  handicapOld: { perSd: 0.06, max: 0.12 }, // verwachtingsfactor op de managerpunten: per standaardafwijking boven (onder) het gemiddelde 6% minder (meer), hoogstens 12%
   chem: 0.12, // ploegchemie: een knecht uit dezelfde echte ploeg als zijn kopman helpt 12% beter protCost: { F: 5, H: 8, M: 10, C: 9, TT: 6 },
   weather: { wind: { F: 0.25, H: 0.12, C: 0.15 }, rain: 0.15, echelonChance: 0.7 },
   echelon: { caught: 0.35, caughtFront: 0.07, gap: [30, 150], frontCost: 3 },
@@ -1303,7 +1304,7 @@ function startTour(g) {
   // volgens hoe ver je ploeg boven of onder het gemiddelde ligt (in standaardafwijkingen), begrensd op ±max
   const HC = typeof cfg.handicap === 'number' ? { perSd: cfg.handicap, max: 0.12 } : (cfg.handicap || { perSd: 0, max: 0 });
   const str = teams.map(t => cfg.strengthBy === 'ev' ? teamValue(rosters[t.idx]) : teamStrength(rosters[t.idx], g.cw)), mean = str.reduce((a, b) => a + b, 0) / str.length, sd = Math.sqrt(str.reduce((a, b) => a + (b - mean) ** 2, 0) / str.length) || 1;
-  str.map((v, i) => [i, v]).sort((a, b) => b[1] - a[1]).forEach(([ti, v], rk) => { teams[ti].strengthRank = rk + 1; teams[ti].factor = Math.round(clamp(1 - HC.perSd * (v - mean) / sd, 1 - HC.max, 1 + HC.max) * 100) / 100; });
+  str.map((v, i) => [i, v]).sort((a, b) => b[1] - a[1]).forEach(([ti, v], rk) => { teams[ti].strengthRank = rk + 1; teams[ti].factor = Math.round(clamp(HC.from != null ? 1 - HC.perSd * Math.max(0, (v - mean) / sd - HC.from) : 1 - HC.perSd * (v - mean) / sd, 1 - HC.max, HC.from != null ? 1 : 1 + HC.max) * 100) / 100; }); // v13: met 'from' alleen een straf voor uitschieters, geen bonus
   Object.assign(g, { phase: 'tour', teams, byId, state, stages: [], stageNo: 0, ci: 0 });
 }
 // v10: ploegwaarde voor de verwachtingsfactor: de som van de gemeten punten (ev) van de renners. Die meting houdt al rekening met de rol:
