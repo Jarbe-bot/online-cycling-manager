@@ -114,6 +114,7 @@ function renderLogin(joinCode) {
 }
 
 // ---------- mijn competities, aanmaken, meedoen ----------
+let SHOW_HIDDEN = false;
 async function renderHome(joinCode) {
   joinCode = joinCode || sessionStorage.getItem('wm-join') || '';
   sessionStorage.removeItem('wm-join');
@@ -126,7 +127,7 @@ async function renderHome(joinCode) {
   <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
   ${pushPromptHtml()}
   <div class="grid">
-    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}${c.season > 1 ? ` <span class="mut">· seizoen ${c.season}</span>` : ''}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
+    <div class="card"><h2>Mijn competities</h2>${mine.filter(c => !c.superseded && (!c.hidden || SHOW_HIDDEN)).length ? mine.filter(c => !c.superseded && (!c.hidden || SHOW_HIDDEN)).map(c => `<a class="list-comp${c.hidden ? ' is-hidden' : ''}" href="#/c/${c.id}"><div><b>${esc(c.name)}${c.season > 1 ? ` <span class="mut">· seizoen ${c.season}</span>` : ''}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.hidden ? `<button class="ghost xs" data-unhide="${c.id}" title="Terug tonen in je lijst">↺</button>` : `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" data-owner="${c.owner ? 1 : ''}" data-keep="${c.series && c.status === 'done' ? 1 : ''}" title="Verbergen uit je lijst">✕</button>`}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}${mine.some(c => c.hidden && !c.superseded) ? `<button class="ghost sm mt8" id="btnHidden">${SHOW_HIDDEN ? 'Verborgen competities niet meer tonen' : 'Verborgen competities tonen (' + mine.filter(c => c.hidden && !c.superseded).length + ')'}</button>` : ''}</div>
     <div>
       <div class="card"><h2>Meedoen</h2><label class="field"><span>Code</span><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" class="code-input"></label><label class="field"><span>Naam van je ploeg</span><input id="jteam" placeholder="Bv. Bluebike - Watergroep" value="${esc(prefs.teamName || '')}"></label><div class="row between">${colorInputs('j', prefs.color || '#2f7bff', prefs.color2 || '#ffffff')}<button id="btnJoin"><span class="btn-label">Meedoen <span class="arrow">→</span></span></button></div></div>
       <div class="card"><h2>Nieuwe competitie</h2><label class="field"><span>Naam van de competitie</span><input id="cname" placeholder="Bv. Tour van de vrienden"></label><label class="field"><span>Naam van je ploeg</span><input id="cteam" placeholder="Naam van je ploeg" value="${esc(prefs.teamName || '')}"></label><div class="field">${colorInputs('c', prefs.color || '#ffd400', prefs.color2 || '#111111')}</div>${tempoForm}<button id="btnCreate"><span class="btn-label">Competitie aanmaken <span class="arrow">→</span></span></button></div>
@@ -134,7 +135,16 @@ async function renderHome(joinCode) {
   </div>`, 'home');
   bindTempo();
   bindPushPrompt();
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!(await askDialog({ eyebrow: 'Competitie verwijderen', title: esc(b.dataset.name), body: 'Alles gaat verloren, ook voor de andere spelers. Dit kan je niet ongedaan maken.', ok: 'Verwijderen', cancel: 'Behouden', danger: true }))) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { notify(err.message); } });
+  // verbergen kan iedereen (alleen voor jezelf); echt verwijderen alleen de maker, en nooit een afgelopen seizoen van een reeks (historiek)
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => {
+    e.preventDefault(); e.stopPropagation();
+    const canDel = b.dataset.owner && !b.dataset.keep;
+    const r = await askDialog({ eyebrow: 'Competitie verbergen', title: esc(b.dataset.name), body: 'Ze verdwijnt uit jouw lijst. Voor de andere spelers verandert er niets, en de uitslagen en de historiek blijven bewaard. Je kunt ze altijd terug tonen.' + (b.dataset.owner && b.dataset.keep ? ' Dit seizoen hoort bij jullie historiek, dus verwijderen kan niet.' : ''), ok: 'Verbergen', cancel: 'Annuleren', check: canDel ? 'Ook echt verwijderen, voor iedereen (kan niet ongedaan gemaakt worden)' : '' });
+    if (!r) return;
+    try { if (canDel && r.checked) { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); } else { await api('hide', { id: b.dataset.del }); toast('Verborgen uit je lijst'); } renderHome(); } catch (err) { notify(err.message); }
+  });
+  document.querySelectorAll('[data-unhide]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); try { await api('hide', { id: b.dataset.unhide, hidden: false }); renderHome(); } catch (err) { notify(err.message); } });
+  if ($('btnHidden')) $('btnHidden').onclick = () => { SHOW_HIDDEN = !SHOW_HIDDEN; renderHome(); };
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
   $('btnCreate').onclick = async () => {
     const tempo = readTempo();

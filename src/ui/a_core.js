@@ -108,15 +108,15 @@ function me() { return G.teams[G.human]; }
 const nmOf = id => esc(G.byId[id].name);
 const shortName = n => { const p = String(n).split(' '); return p.length > 1 ? p[0][0] + '. ' + p.slice(1).join(' ') : n; };
 // eigen dialoogvenster in plaats van de grijze browsermelding; geeft true (bevestigd), false (de tweede knop) of null (weggeklikt) terug
-function askDialog({ title, body = '', ok = 'OK', cancel = 'Annuleren', danger = false, eyebrow = '' }) {
+function askDialog({ title, body = '', ok = 'OK', cancel = 'Annuleren', danger = false, eyebrow = '', check = '' }) { // met check: een vinkje; het antwoord is dan { ok, checked }
   return new Promise(resolve => {
     const host = document.createElement('div');
-    host.innerHTML = `<div class="sheet-bg dlg-bg"><div class="sheet dlg" role="dialog" aria-modal="true"><div class="sheet-b">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ''}<h2 class="m0 mt4">${title}</h2>${body ? `<div class="dlg-body">${body}</div>` : ''}</div><div class="sheet-f">${cancel ? `<button class="sec" data-a="0"><span class="btn-label">${cancel}</span></button>` : ''}<button class="${danger ? 'danger' : ''}" data-a="1"><span class="btn-label">${ok}${danger ? '' : ' <span class="arrow">→</span>'}</span></button></div></div></div>`;
+    host.innerHTML = `<div class="sheet-bg dlg-bg"><div class="sheet dlg" role="dialog" aria-modal="true"><div class="sheet-b">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ''}<h2 class="m0 mt4">${title}</h2>${body ? `<div class="dlg-body">${body}</div>` : ''}${check ? `<label class="check mt8"><input type="checkbox" id="dlgCheck"><span>${check}</span></label>` : ''}</div><div class="sheet-f">${cancel ? `<button class="sec" data-a="0"><span class="btn-label">${cancel}</span></button>` : ''}<button class="${danger ? 'danger' : ''}" data-a="1"><span class="btn-label">${ok}${danger ? '' : ' <span class="arrow">→</span>'}</span></button></div></div></div>`;
     document.body.appendChild(host);
     const done = v => { document.removeEventListener('keydown', key); host.querySelector('.dlg-bg').classList.add('closing'); setTimeout(() => host.remove(), 180); resolve(v); };
     const key = e => { if (e.key === 'Escape') done(null); if (e.key === 'Enter') done(true); };
     document.addEventListener('keydown', key);
-    host.querySelectorAll('[data-a]').forEach(b => b.onclick = () => done(b.dataset.a === '1'));
+    host.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const yes = b.dataset.a === '1', c = host.querySelector('#dlgCheck'); done(check ? (yes ? { ok: true, checked: !!(c && c.checked) } : null) : yes); });
     host.querySelector('.dlg-bg').onclick = e => { if (e.target.classList.contains('dlg-bg')) done(null); };
     setTimeout(() => host.querySelector('[data-a="1"]').focus(), 50);
   });

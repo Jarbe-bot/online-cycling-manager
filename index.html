@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0c0e">
 <title>Wielermanager</title>
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=2612291041">
+<link rel="stylesheet" href="/style.css?v=2612291202">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,9 +17,9 @@
 <body>
 <header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>
 <main id="app"><div class="loading"><span></span></div></main>
-<footer class="build">Versie 29/12 10:41</footer>
+<footer class="build">Versie 29/12 12:02</footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/engine.js?v=2612291041"></script>
+<script src="/engine.js?v=2612291202"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -160,15 +160,15 @@ function me() { return G.teams[G.human]; }
 const nmOf = id => esc(G.byId[id].name);
 const shortName = n => { const p = String(n).split(' '); return p.length > 1 ? p[0][0] + '. ' + p.slice(1).join(' ') : n; };
 // eigen dialoogvenster in plaats van de grijze browsermelding; geeft true (bevestigd), false (de tweede knop) of null (weggeklikt) terug
-function askDialog({ title, body = '', ok = 'OK', cancel = 'Annuleren', danger = false, eyebrow = '' }) {
+function askDialog({ title, body = '', ok = 'OK', cancel = 'Annuleren', danger = false, eyebrow = '', check = '' }) { // met check: een vinkje; het antwoord is dan { ok, checked }
   return new Promise(resolve => {
     const host = document.createElement('div');
-    host.innerHTML = `<div class="sheet-bg dlg-bg"><div class="sheet dlg" role="dialog" aria-modal="true"><div class="sheet-b">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ''}<h2 class="m0 mt4">${title}</h2>${body ? `<div class="dlg-body">${body}</div>` : ''}</div><div class="sheet-f">${cancel ? `<button class="sec" data-a="0"><span class="btn-label">${cancel}</span></button>` : ''}<button class="${danger ? 'danger' : ''}" data-a="1"><span class="btn-label">${ok}${danger ? '' : ' <span class="arrow">→</span>'}</span></button></div></div></div>`;
+    host.innerHTML = `<div class="sheet-bg dlg-bg"><div class="sheet dlg" role="dialog" aria-modal="true"><div class="sheet-b">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ''}<h2 class="m0 mt4">${title}</h2>${body ? `<div class="dlg-body">${body}</div>` : ''}${check ? `<label class="check mt8"><input type="checkbox" id="dlgCheck"><span>${check}</span></label>` : ''}</div><div class="sheet-f">${cancel ? `<button class="sec" data-a="0"><span class="btn-label">${cancel}</span></button>` : ''}<button class="${danger ? 'danger' : ''}" data-a="1"><span class="btn-label">${ok}${danger ? '' : ' <span class="arrow">→</span>'}</span></button></div></div></div>`;
     document.body.appendChild(host);
     const done = v => { document.removeEventListener('keydown', key); host.querySelector('.dlg-bg').classList.add('closing'); setTimeout(() => host.remove(), 180); resolve(v); };
     const key = e => { if (e.key === 'Escape') done(null); if (e.key === 'Enter') done(true); };
     document.addEventListener('keydown', key);
-    host.querySelectorAll('[data-a]').forEach(b => b.onclick = () => done(b.dataset.a === '1'));
+    host.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const yes = b.dataset.a === '1', c = host.querySelector('#dlgCheck'); done(check ? (yes ? { ok: true, checked: !!(c && c.checked) } : null) : yes); });
     host.querySelector('.dlg-bg').onclick = e => { if (e.target.classList.contains('dlg-bg')) done(null); };
     setTimeout(() => host.querySelector('[data-a="1"]').focus(), 50);
   });
@@ -1219,8 +1219,9 @@ function histHtml(h) {
   else out += `<div class="scroll"><table><tr><th></th><th>Speler</th><th class="n">Rangpunten</th><th class="n">Titels</th><th class="n">Punten</th><th class="n">Ritzeges</th><th class="n">Truien</th><th class="n">Seizoenen</th></tr>${h.ranking.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td class="pos">${i + 1}</td><td>${jerseySvg(r.color || '#64748b', r.color2 || '#fff')} ${esc(r.teamName)}</td><td class="n"><b>${r.rankPts}</b></td><td class="n">${r.titles}</td><td class="n">${r.points}</td><td class="n">${r.stageWins}</td><td class="n">${JKEYS.filter(([k]) => r.jerseys[k]).map(([k]) => `${JERSEY[k]}${r.jerseys[k] > 1 ? '×' + r.jerseys[k] : ''}`).join(' ') || '–'}</td><td class="n">${r.seasons}</td></tr>`).join('')}</table></div><div class="help">Per seizoen krijgen de spelers rangpunten volgens hun plaats onder elkaar: ${h.rankPts.join(', ')}. Bij gelijke stand beslissen de punten.</div>`;
   out += '</div>';
   h.seasons.slice().reverse().forEach(s => {
-    if (s.status !== 'done') { out += `<div class="card"><h2>Seizoen ${s.season} <span class="mut">${s.status === 'lobby' ? 'wacht op start' : 'bezig'}</span></h2></div>`; return; }
-    out += `<div class="card"><h2>Seizoen ${s.season} <span class="mut">${esc(s.name)}</span></h2><div class="scroll"><table><tr><th></th><th>Speler</th><th class="n">Plaats</th><th class="n">Punten</th><th>Ritzeges</th><th>Truien</th></tr>${s.players.map(p => `<tr class="${p.me ? 'me' : ''}"><td class="pos">${p.humanPlace}</td><td>${jerseySvg(p.color || '#64748b', p.color2 || '#fff')} ${esc(p.teamName)}</td><td class="n">${p.place}e</td><td class="n">${p.total}</td><td>${winsTxt(p.wins)}</td><td>${p.jerseys.map(k => JERSEY[k]).join(' ') || '–'}</td></tr>`).join('')}</table></div>`;
+    const here = ONLINE.state && ONLINE.state.comp && ONLINE.state.comp.id === s.id, open = here ? '' : `<a class="btn sec sm" href="#/c/${s.id}"><span class="btn-label">Seizoen ${s.season} bekijken <span class="arrow">→</span></span></a>`;
+    if (s.status !== 'done') { out += `<div class="card"><div class="row between"><h2 class="m0">Seizoen ${s.season} <span class="mut">${s.status === 'lobby' ? 'wacht op start' : here ? 'je bent hier' : 'bezig'}</span></h2>${open}</div></div>`; return; }
+    out += `<div class="card"><div class="row between mb8"><h2 class="m0">Seizoen ${s.season} <span class="mut">${here ? 'je bent hier' : esc(s.name)}</span></h2>${open}</div><div class="scroll"><table><tr><th></th><th>Speler</th><th class="n">Plaats</th><th class="n">Punten</th><th>Ritzeges</th><th>Truien</th></tr>${s.players.map(p => `<tr class="${p.me ? 'me' : ''}"><td class="pos">${p.humanPlace}</td><td>${jerseySvg(p.color || '#64748b', p.color2 || '#fff')} ${esc(p.teamName)}</td><td class="n">${p.place}e</td><td class="n">${p.total}</td><td>${winsTxt(p.wins)}</td><td>${p.jerseys.map(k => JERSEY[k]).join(' ') || '–'}</td></tr>`).join('')}</table></div>`;
     out += `<div class="mut mt8">${JKEYS.map(([k, l]) => s.jerseys[k] ? `${JERSEY[k]} ${esc(s.jerseys[k].name)} <span class="mut">(${esc(s.jerseys[k].teamName)})</span>` : '').filter(Boolean).join(' · ')}${s.winner && !s.winner.human ? ` · Beste ploeg: ${esc(s.winner.teamName)} (AI)` : ''}</div></div>`;
   });
   return out;
@@ -1377,6 +1378,7 @@ function renderLogin(joinCode) {
 }
 
 // ---------- mijn competities, aanmaken, meedoen ----------
+let SHOW_HIDDEN = false;
 async function renderHome(joinCode) {
   joinCode = joinCode || sessionStorage.getItem('wm-join') || '';
   sessionStorage.removeItem('wm-join');
@@ -1389,7 +1391,7 @@ async function renderHome(joinCode) {
   <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
   ${pushPromptHtml()}
   <div class="grid">
-    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}${c.season > 1 ? ` <span class="mut">· seizoen ${c.season}</span>` : ''}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
+    <div class="card"><h2>Mijn competities</h2>${mine.filter(c => !c.superseded && (!c.hidden || SHOW_HIDDEN)).length ? mine.filter(c => !c.superseded && (!c.hidden || SHOW_HIDDEN)).map(c => `<a class="list-comp${c.hidden ? ' is-hidden' : ''}" href="#/c/${c.id}"><div><b>${esc(c.name)}${c.season > 1 ? ` <span class="mut">· seizoen ${c.season}</span>` : ''}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.hidden ? `<button class="ghost xs" data-unhide="${c.id}" title="Terug tonen in je lijst">↺</button>` : `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" data-owner="${c.owner ? 1 : ''}" data-keep="${c.series && c.status === 'done' ? 1 : ''}" title="Verbergen uit je lijst">✕</button>`}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}${mine.some(c => c.hidden && !c.superseded) ? `<button class="ghost sm mt8" id="btnHidden">${SHOW_HIDDEN ? 'Verborgen competities niet meer tonen' : 'Verborgen competities tonen (' + mine.filter(c => c.hidden && !c.superseded).length + ')'}</button>` : ''}</div>
     <div>
       <div class="card"><h2>Meedoen</h2><label class="field"><span>Code</span><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" class="code-input"></label><label class="field"><span>Naam van je ploeg</span><input id="jteam" placeholder="Bv. Bluebike - Watergroep" value="${esc(prefs.teamName || '')}"></label><div class="row between">${colorInputs('j', prefs.color || '#2f7bff', prefs.color2 || '#ffffff')}<button id="btnJoin"><span class="btn-label">Meedoen <span class="arrow">→</span></span></button></div></div>
       <div class="card"><h2>Nieuwe competitie</h2><label class="field"><span>Naam van de competitie</span><input id="cname" placeholder="Bv. Tour van de vrienden"></label><label class="field"><span>Naam van je ploeg</span><input id="cteam" placeholder="Naam van je ploeg" value="${esc(prefs.teamName || '')}"></label><div class="field">${colorInputs('c', prefs.color || '#ffd400', prefs.color2 || '#111111')}</div>${tempoForm}<button id="btnCreate"><span class="btn-label">Competitie aanmaken <span class="arrow">→</span></span></button></div>
@@ -1397,7 +1399,16 @@ async function renderHome(joinCode) {
   </div>`, 'home');
   bindTempo();
   bindPushPrompt();
-  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); if (!(await askDialog({ eyebrow: 'Competitie verwijderen', title: esc(b.dataset.name), body: 'Alles gaat verloren, ook voor de andere spelers. Dit kan je niet ongedaan maken.', ok: 'Verwijderen', cancel: 'Behouden', danger: true }))) return; try { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); renderHome(); } catch (err) { notify(err.message); } });
+  // verbergen kan iedereen (alleen voor jezelf); echt verwijderen alleen de maker, en nooit een afgelopen seizoen van een reeks (historiek)
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => {
+    e.preventDefault(); e.stopPropagation();
+    const canDel = b.dataset.owner && !b.dataset.keep;
+    const r = await askDialog({ eyebrow: 'Competitie verbergen', title: esc(b.dataset.name), body: 'Ze verdwijnt uit jouw lijst. Voor de andere spelers verandert er niets, en de uitslagen en de historiek blijven bewaard. Je kunt ze altijd terug tonen.' + (b.dataset.owner && b.dataset.keep ? ' Dit seizoen hoort bij jullie historiek, dus verwijderen kan niet.' : ''), ok: 'Verbergen', cancel: 'Annuleren', check: canDel ? 'Ook echt verwijderen, voor iedereen (kan niet ongedaan gemaakt worden)' : '' });
+    if (!r) return;
+    try { if (canDel && r.checked) { await api('remove', { id: b.dataset.del }); toast('Competitie verwijderd'); } else { await api('hide', { id: b.dataset.del }); toast('Verborgen uit je lijst'); } renderHome(); } catch (err) { notify(err.message); }
+  });
+  document.querySelectorAll('[data-unhide]').forEach(b => b.onclick = async e => { e.preventDefault(); e.stopPropagation(); try { await api('hide', { id: b.dataset.unhide, hidden: false }); renderHome(); } catch (err) { notify(err.message); } });
+  if ($('btnHidden')) $('btnHidden').onclick = () => { SHOW_HIDDEN = !SHOW_HIDDEN; renderHome(); };
   $('btnJoin').onclick = async () => { try { const r = await api('join', { code: $('jcode').value, teamName: $('jteam').value, color: $('jc1').value, color2: $('jc2').value }); location.hash = '#/c/' + r.id; } catch (e) { showErr(e.message); } };
   $('btnCreate').onclick = async () => {
     const tempo = readTempo();

@@ -42,6 +42,13 @@ async function playSeason(id) {
   assert.ok(sum1.jerseys.gc && sum1.jerseys.green && sum1.jerseys.kom && sum1.stages.length === 21);
   assert.deepEqual(h.ranking.map(r => r.rankPts).sort((a, b) => b - a), [10, 6]);
 
+  // verbergen en verwijderen
+  await at(B, 'hide', { id });
+  let mine = await at(B, 'mine', {}); assert.ok(mine.find(c => c.id === id).hidden, 'verborgen voor B');
+  assert.ok(!(await at(A, 'mine', {})).find(c => c.id === id).hidden, 'niet verborgen voor A');
+  await at(B, 'hide', { id, hidden: false }); mine = await at(B, 'mine', {}); assert.ok(!mine.find(c => c.id === id).hidden, 'terug zichtbaar');
+  await assert.rejects(at(A, 'remove', { id }), /historiek/);
+  mine = await at(B, 'mine', {}); assert.ok(mine.find(c => c.id === id).superseded && !mine.find(c => c.id === n1.id).superseded, 'seizoen 1 valt weg uit de lijst zodra seizoen 2 bestaat');
   await at(A, 'start', { id: n1.id });
   await playSeason(n1.id);
   h = await at(B, 'history', { id });
