@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0c0e">
 <title>Wielermanager</title>
 <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css?v=2612291001">
+<link rel="stylesheet" href="/style.css?v=2612291041">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,9 +17,9 @@
 <body>
 <header class="topbar"><a class="logo" href="#/"><span class="logo-mark" aria-hidden="true"></span><b>Wielermanager</b><span class="logo-sub">Grand Tour</span></a><div class="who" id="who"></div></header>
 <main id="app"><div class="loading"><span></span></div></main>
-<footer class="build">Versie 29/12 10:01</footer>
+<footer class="build">Versie 29/12 10:41</footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/engine.js?v=2612291001"></script>
+<script src="/engine.js?v=2612291041"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -142,10 +142,11 @@ const weatherIcon = w => !w ? '' : (w.wind ? '<span title="zijwind">≋ zijwind<
 function courseHtml(course, openAll) {
   const sum = {}; let km = 0, no = 0;
   course.forEach(s => { if (s.type !== 'REST') { sum[s.type] = (sum[s.type] || 0) + 1; km += s.km || 0; } });
-  let h = `<div class="card"><h2>Parcours <span class="mut">${km.toLocaleString('nl-BE')} km · ${course.filter(c => c.type !== 'REST').length} ritten</span></h2><div class="course-sum">` + Object.entries(sum).map(([k, v]) => `<span class="pill ${FAM[k]}">${v} × ${SUB_NAME[k]}</span>`).join('') + `</div><details${openAll ? ' open' : ''}><summary>Alle ritten bekijken</summary><div class="mt8">`;
+  const gain = course.reduce((a, s) => a + (s.type !== 'REST' && FAM[s.type] !== 'TT' && elevOf(s) ? elevOf(s).gain : 0), 0);
+  let h = `<div class="card"><h2>Parcours <span class="mut">${km.toLocaleString('nl-BE')} km · ${gain ? Math.round(gain).toLocaleString('nl-BE') + ' hoogtemeters · ' : ''}${course.filter(c => c.type !== 'REST').length} ritten</span></h2><div class="course-sum">` + Object.entries(sum).map(([k, v]) => `<span class="pill ${FAM[k]}">${v} × ${SUB_NAME[k]}</span>`).join('') + `</div><details${openAll ? ' open' : ''}><summary>Alle ritten bekijken</summary><div class="mt8">`;
   course.forEach(s => {
     if (s.type === 'REST') { h += '<div class="course-row rest"><span></span><span>Rustdag</span></div>'; return; }
-    no++; h += `<div class="course-row"><span class="no">${no}</span><span><span class="pill ${FAM[s.type]}">${SUB_NAME[s.type]}</span></span><span class="num mut">${s.km} km</span><span class="prof">${profileSvg(s.profile, FAM[s.type], 200, 30)}</span><span class="clm mut">${climbsTxt(s)} · ${s.finish}</span></div>`;
+    no++; h += `<div class="course-row"><span class="no">${no}</span><span><span class="pill ${FAM[s.type]}">${SUB_NAME[s.type]}</span></span><span class="num mut">${s.km} km${FAM[s.type] !== 'TT' && elevOf(s) ? ` · ${hm(elevOf(s).gain)}` : ''}</span><span class="prof">${profileSvg(s.profile, FAM[s.type], 200, 30)}</span><span class="clm mut">${climbsTxt(s)} · ${s.finish}</span></div>`;
   });
   return h + '</div></details></div>';
 }
