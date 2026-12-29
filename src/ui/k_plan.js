@@ -26,8 +26,10 @@ const ATK_ROLES = ['kopman', 'vrij', 'shadow', 'vlucht'];
 function restGain() { const up = typeof upcomingStage === 'function' && G ? upcomingStage(G) : null; if (!up || !up.restBefore) return 0; const ch = (PLAN && PLAN.rest) || 'rust'; return G.cfg.recoveryRestDay * ((G.cfg.rest && G.cfg.rest[ch] && G.cfg.rest[ch].rec) || 1); }
 const stamOf = r => Math.min(100, r.stamina + restGain());
 // v12: de schaduwkopman en de beschermde kopman werken nu echt zo
-const ROLE_HELP_V12 = { shadow: 'Rijdt mee als laatste helper van je kopman in de finale (dat kost hem een beetje van zijn eigen kans). Valt je kopman weg door een val, een slechte dag of de tweede waaier, dan rijden je knechten voortaan voor hem.', beschermd: 'Zit vooraan genoeg om uit valpartijen en waaiers te blijven, maar geeft geen trap te veel. Zet er knechten bij (bij die knechten: Werkt voor) voor extra bescherming: minder kans op een val of de tweede waaier, en minder tijdverlies als het toch misgaat (tot 3 knechten).' };
+const ROLE_HELP_V12 = { shadow: 'Rijdt mee als laatste helper van je kopman in de finale (dat kost hem een beetje van zijn eigen kans). Valt je kopman weg door een val, pech of de tweede waaier, dan rijden je knechten voortaan voor hem.', beschermd: 'Zit vooraan genoeg om uit valpartijen en waaiers te blijven, maar geeft geen trap te veel. Zet er knechten bij (bij die knechten: Werkt voor) voor extra bescherming: minder kans op een val of de tweede waaier, en minder tijdverlies als het toch misgaat (tot 3 knechten).' };
 const V13 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 13; };
+const V17 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 17; };
+const V16 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 16; };
 const V12 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 12; };
 const V9 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 9; };
 const V5 = () => { const e = typeof ONLINE !== 'undefined' && ONLINE.state && ONLINE.state.comp && (ONLINE.state.comp.settings || {}).engine; return !e || +String(e).slice(1) >= 5; };
@@ -44,7 +46,7 @@ function atkLabel(pt, stage) {
   const km = stage.km || 180, rest = Math.round(km - pt.at), fin = attackPoints(stage).some(x => x.kind === 'fin');
   switch (pt.kind) {
     case 'geen': return [fin ? 'Niet aanvallen, volgen' : 'Wachten en sprinten', fin ? 'reageren op de rest' : 'uit de groep'];
-    case 'climb': return [`Klim ${CATW(pt.cat)}`, `km ${pt.top} · nog ${rest} km`];
+    case 'climb': { const ce = climbAt(stage, pt.top); return [`Klim ${CATW(pt.cat)}`, `km ${pt.top}${ce ? ' · ' + climbTxt(ce) : ''} · nog ${rest} km`]; }
     case 'fin': return ['Op de slotklim', `aankomst bergop · ${CATW(pt.cat)}`];
     case 'descent': return [`Afdaling na ${CATW(pt.cat)}`, `nog ${rest} km`];
     case 'flat': return ['Van ver', `op ${rest} km van de meet`];
@@ -95,9 +97,11 @@ const ATK_HELP = {
 const RACE_OPT = fam => [['rustig', 'Rustig tot de finale'], ['tempo', 'Tempo maken'], ['hard_laat', 'Hard maken in de finale'], ['hard_vroeg', fam === 'M' ? 'Hard maken vanaf de eerste klim' : fam === 'C' ? 'Hard maken vanaf de eerste kasseistrook' : 'Hard maken vanaf de eerste helling']];
 const RACE_HELP = { rustig: 'Je ploeg rijdt niet op kop. Spaart de knechten.', tempo: 'Je knechten houden het tempo hoog. De rit wordt iets zwaarder voor iedereen.', hard_laat: 'Je knechten maken de finale hard. Zwakkere klimmers en knechten van andere ploegen lossen eerder.', hard_vroeg: 'Je ploeg maakt de koers van ver hard. Kost je knechten veel, maar de rit wordt zwaar voor iedereen en kopmannen raken eerder geïsoleerd.' };
 // standaard reactiefilters
-const defRF = (role, fam) => ({ gc: [role === 'kopman' && fam !== 'F', 4], green: [false, 50], kom: [false, 20] });
+const defRF = (role, fam) => role === 'knecht' ? { gc: [true, 3], green: [fam === 'F' || fam === 'H', 40], kom: [fam === 'M', 20] } : ({ gc: [role === 'kopman' && fam !== 'F', 4], green: [false, 50], kom: [false, 20] });
+// v17: referentie voor de ploeglijst 'niet laten wegrijden': de beste renner van de ploeg in elk klassement
+const teamRef = () => { const rs = me().riders.filter(o => !o.out); return { gcTime: Math.min(...rs.map(o => o.gcTime)), green: Math.max(0, ...rs.map(o => o.green)), kom: Math.max(0, ...rs.map(o => o.kom)) }; };
 function applyRF(rid, x) {
-  const r = G.byId[rid], rf = x.rf;
+  const r = rid === -1 ? teamRef() : G.byId[rid], rf = x.rf;
   const others = G.teams.flatMap(t => t.idx === G.human ? [] : t.riders.filter(o => !o.out));
   const gcMan = o => G.state.gcTop && G.state.gcTop.size ? G.state.gcTop.has(o.id) : o.st.GC > 0.85; // zoals de AI: alleen echte klassementsmannen
   x.react = others.filter(o => (rf.gc[0] && gcMan(o) && Math.abs(o.gcTime - r.gcTime) <= rf.gc[1] * 60) || (rf.green[0] && o.green > 0 && Math.abs(o.green - r.green) <= rf.green[1]) || (rf.kom[0] && o.kom > 0 && Math.abs(o.kom - r.kom) <= rf.kom[1])).map(o => o.id);
@@ -155,10 +159,12 @@ function normalize(plan) {
   const R = plan.roles;
   me().riders.forEach(r => { if (!R[r.id]) R[r.id] = { role: fam === 'TT' ? 'grup' : 'knecht' }; });
   if (!canDefendKom()) Object.values(R).forEach(x => { if (x.defend) x.defend = null; }); // geen bollentrui, niets te verdedigen
+  Object.values(R).forEach(x => { if (V17() && x.role === 'knecht' && !x.rf) x.rf = defRF('knecht', fam); if (x.vf && (fam === 'TT' || x.role === 'vlucht' || x.role === 'grup' || x.role === 'beschermd')) x.vf = false; }); // v17
   Object.entries(R).forEach(([id, x]) => { if (fam !== 'TT' && ATK_ROLES.includes(x.role)) { if (!x.atk || !atkOptions(upcomingStage(G).stage.type, x.role).some(o => o[0] === x.atk)) x.atk = 'geen'; if (!x.rf) x.rf = defRF(x.role, fam); if (!x.react) applyRF(+id, x); } });
   Object.values(R).forEach(x => { if (fam === 'TT') { if (x.role !== 'kopman') x.role = 'grup'; x.protect = null; x.goal = null; x.defend = null; } if (x.role !== 'vlucht') x.goal = null; if (x.defend && x.role !== 'knecht' && x.role !== 'grup') x.defend = null; });
   Object.entries(R).forEach(([id, x]) => {
-    if (x.role === 'knecht' && x.protect && (!R[x.protect] || !(R[x.protect].role === 'kopman' || (V12() && R[x.protect].role === 'beschermd')))) x.protect = null; // v12: knechten mogen ook een beschermde kopman bewaken
+    if (x.role === 'knecht' && x.protect && (!R[x.protect] || !(R[x.protect].role === 'kopman' || (V12() && R[x.protect].role === 'beschermd') || (V16() && R[x.protect].role === 'vlucht')))) x.protect = null; // v12: ook een beschermde kopman; v16: ook een vluchter (als hij de vlucht mist)
+    if (x.vprotect && (x.role !== 'vlucht' || !V16() || !R[x.vprotect] || R[x.vprotect].role !== 'vlucht' || +x.vprotect === +id || R[x.vprotect].vprotect)) x.vprotect = null; // v16: knecht in de vlucht (geen ketting van knechten)
     if (x.role === 'grup' && x.protect && (!R[x.protect] || R[x.protect].role !== 'grup' || +x.protect === +id)) x.protect = null;
     if (x.role !== 'knecht' && x.role !== 'grup') x.protect = null;
   });

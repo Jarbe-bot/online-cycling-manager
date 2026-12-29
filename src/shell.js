@@ -126,7 +126,7 @@ async function renderHome(joinCode) {
   <div class="hero"><div class="eyebrow">Welkom terug</div><h1>Jouw ronde</h1><div class="lead">Open een competitie, doe mee met een code of start een nieuwe grote ronde met je vrienden.</div></div>
   ${pushPromptHtml()}
   <div class="grid">
-    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
+    <div class="card"><h2>Mijn competities</h2>${mine.length ? mine.map(c => `<a class="list-comp" href="#/c/${c.id}"><div><b>${esc(c.name)}${c.season > 1 ? ` <span class="mut">· seizoen ${c.season}</span>` : ''}</b><div class="mut">${esc(c.team_name || '')} · ${c.players} speler${c.players === 1 ? '' : 's'} · ${STATUS_TXT[c.status]}${c.status === 'tour' ? ' · ' + c.stage_no + ' ritten gereden' : ''}</div></div><span class="row"><span class="pill">${c.code}</span>${c.owner ? `<button class="ghost xs" data-del="${c.id}" data-name="${esc(c.name)}" title="Competitie stopzetten en verwijderen">✕</button>` : ''}<span class="go">→</span></span></a>`).join('') : '<div class="empty">Nog geen competities. Maak er een of doe mee met een code.</div>'}</div>
     <div>
       <div class="card"><h2>Meedoen</h2><label class="field"><span>Code</span><input id="jcode" placeholder="CODE" maxlength="6" value="${esc(joinCode)}" class="code-input"></label><label class="field"><span>Naam van je ploeg</span><input id="jteam" placeholder="Bv. Bluebike - Watergroep" value="${esc(prefs.teamName || '')}"></label><div class="row between">${colorInputs('j', prefs.color || '#2f7bff', prefs.color2 || '#ffffff')}<button id="btnJoin"><span class="btn-label">Meedoen <span class="arrow">→</span></span></button></div></div>
       <div class="card"><h2>Nieuwe competitie</h2><label class="field"><span>Naam van de competitie</span><input id="cname" placeholder="Bv. Tour van de vrienden"></label><label class="field"><span>Naam van je ploeg</span><input id="cteam" placeholder="Naam van je ploeg" value="${esc(prefs.teamName || '')}"></label><div class="field">${colorInputs('c', prefs.color || '#ffd400', prefs.color2 || '#111111')}</div>${tempoForm}<button id="btnCreate"><span class="btn-label">Competitie aanmaken <span class="arrow">→</span></span></button></div>
@@ -270,7 +270,7 @@ function statusBarHtml(up) {
     : `<button id="btnReady"><span class="btn-label">${readyLabel()}</span></button><div class="saved" id="saved">${ONLINE.savedTxt || (s.myPlan ? 'Concept bewaard' : 'Wijzigingen worden vanzelf bewaard')}</div>`;
   return `<div class="racebar"><div class="no"><small>Etappe</small><b>${up.no}</b></div>
     <div class="mid"><div class="title"><h1>${SUB_NAME[st.type]}</h1>${up.restBefore ? '<span class="pill restpill">na rustdag</span>' : ''}<span class="pill ${fam}">${st.km} km</span><span class="mut">${weatherTxt(st.weather)}</span></div>
-      <div class="meta">${esc(s.comp.name)} · ritten ${TEMPO_TXT(t)}${dl ? ' · deadline ' + dl : ''}</div><div id="chips" class="chips">${playersChips()}</div></div>
+      <div class="meta">${esc(s.comp.name)}${seasonOf(s.comp) > 1 ? ' · seizoen ' + seasonOf(s.comp) : ''} · ritten ${TEMPO_TXT(t)}${dl ? ' · deadline ' + dl : ''}</div><div id="chips" class="chips">${playersChips()}</div></div>
     <div class="act">${deadline ? `<div class="clock"><small>${t && t.mode === 'ready' ? 'Uiterlijk over' : 'Vertrek over'}</small><span class="cd">${fmtLeft(deadline - Date.now())}</span></div>` : ''}<div class="btns">${btns}</div></div></div>`;
 }
 function bindStatusBar() {
@@ -326,7 +326,7 @@ async function unsubmit() {
 function renderLobby(s) {
   const link = location.origin + location.pathname + '#/join/' + s.comp.code;
   const t = s.comp.settings.tempo || {};
-  let h = `<div class="hero"><div class="eyebrow">Competitie · wacht op start</div><h1>${esc(s.comp.name)}</h1><div class="row mt12"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span class="btn-label">Uitnodigingslink kopiëren</span></button></div><div class="lead">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per draftronde</div></div>`;
+  let h = `<div class="hero"><div class="eyebrow">Competitie · ${seasonOf(s.comp) > 1 ? 'seizoen ' + seasonOf(s.comp) + ' · ' : ''}wacht op start</div><h1>${esc(s.comp.name)}</h1><div class="row mt12"><span class="code">${s.comp.code}</span><button class="sec" id="btnCopy"><span class="btn-label">Uitnodigingslink kopiëren</span></button></div><div class="lead">Ritten ${TEMPO_TXT(t)} · ${s.comp.settings.pickMinutes} min per draftronde</div></div>`;
   h += `<div class="grid"><div class="card"><h2>Spelers <span class="mut">${s.players.length} van 20</span></h2><div class="players">${s.players.map(p => `<div class="pl">${kit(p.color, p.color2, true)}<div><b>${esc(p.name)}</b>${p.me ? ' <span class="mut">(jij)</span>' : ''}</div></div>`).join('')}</div><div class="help">De overige ${20 - s.players.length} ploegen worden AI-ploegen. Wie zijn plan niet indient, laat zijn assistent-ploegleider rijden.</div>`;
   h += s.comp.owner ? `<button class="mt16" id="btnStart"><span class="btn-label">Start de draft <span class="arrow">→</span></span></button>` : '<div class="help mt12">Wacht tot de maker de draft start.</div>';
   h += '</div>';
@@ -336,6 +336,7 @@ function renderLobby(s) {
   h += '</div>';
   if (s.comp.owner) h += `<div class="row mb12"><button class="sec" id="btnReroll"><span class="btn-label">Nieuw parcours loten</span></button><span class="mut">Kan tot de draft start. Ook de renners die meedoen aan de draft worden opnieuw geloot.</span></div>`;
   h += courseHtml(s.course, false);
+  if (seasonOf(s.comp) > 1) h += histHtml(loadHist(s.comp.id, () => renderLobby(ONLINE.state)));
   paint(h, 'lobby' + s.comp.id);
   if ($('btnReroll')) $('btnReroll').onclick = async () => { try { await api('reroll', { id: s.comp.id }); toast('Nieuw parcours'); openComp(s.comp.id); } catch (e) { notify(e.message); } };
   const checkCol = () => { const c = $('mc1').value, near = s.players.filter(p => !p.me && p.color && colorDistC(p.color, c) < 120); $('colWarn').textContent = near.length ? 'Lijkt sterk op de kleur van ' + near.map(p => p.name).join(', ') + '.' : ''; $('myKit').innerHTML = kit(c, $('mc2').value, true); };

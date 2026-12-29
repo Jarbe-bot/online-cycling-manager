@@ -1420,7 +1420,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
       else if (lead < 5 && firstGroup > 8) add(`De rit werd beslist in een sprint van een groep van ${firstGroup} renners.`, false);
     }
   }
-  (log.events || []).filter(e => e.what !== 'val in de afdaling').filter(e => mineR(e.id) || log.full.slice(0, 10).some(x => x.id === e.id) || ['kopman', 'shadow'].includes(byId[e.id].plan.role) && e.what !== 'slechte dag').slice(0, 4).forEach(e => add(`Pech voor ${nm(e.id)}: ${e.what}.`, mineR(e.id)));
+  (log.events || []).filter(e => e.what !== 'val in de afdaling' && e.what !== 'slechte dag').filter(e => mineR(e.id) || log.full.slice(0, 10).some(x => x.id === e.id) || ['kopman', 'shadow'].includes(byId[e.id].plan.role) && e.what !== 'slechte dag').slice(0, 4).forEach(e => add(`Pech voor ${nm(e.id)}: ${e.what}.`, mineR(e.id)));
   const f = log.full;
   add(`${nm(f[0].id)} won de rit${f[1] ? ' voor ' + nm(f[1].id) + (f[2] ? ' en ' + nm(f[2].id) : '') : ''}.`, mineR(f[0].id));
   if (log.leaders && log.leaders.gc !== prevGc) add(`${nm(log.leaders.gc)} neemt de leiding in het klassement.`, mineR(log.leaders.gc));

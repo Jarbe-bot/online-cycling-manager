@@ -72,21 +72,31 @@ const ptsTxt2 = a => a.slice(0, 5).join('-') + (a.length > 5 ? '…' : '');
 function pointsHtml(s) {
   const pl = pointsPlan(s), ev = [];
   pl.sprints.forEach(x => ev.push([x.km, 0, `<span class="pill" style="box-shadow:inset 3px 0 0 var(--grn)">Tussensprint</span> <span class="mut">${ptsTxt2(x.pts)}</span>`]));
-  pl.climbs.forEach(c => ev.push([c.km, c.finish ? 2 : 1, `<span class="pill" style="box-shadow:inset 3px 0 0 ${CAT_COL[c.cat]}">${c.cat === 'HC' ? 'Buiten categorie' : 'Cat ' + c.cat}</span>${c.decisive ? ' <b>laatste klim</b>' : ''} <span class="mut">${ptsTxt2(c.pts)}</span>`]));
+  pl.climbs.forEach(c => ev.push([c.km, c.finish ? 2 : 1, `<span class="pill" style="box-shadow:inset 3px 0 0 ${CAT_COL[c.cat]}">${c.cat === 'HC' ? 'Buiten categorie' : 'Cat ' + c.cat}</span> <span class="mut">${climbTxt(climbAt(s, c.km))}</span>${c.decisive ? ' <b>laatste klim</b>' : ''} <span class="mut">${ptsTxt2(c.pts)}</span>`]));
   ev.push([s.km, 3, `<span class="pill">Finish</span> <span class="mut">groene punten ${ptsTxt2((G.cfg.greenFinish && G.cfg.greenFinish[FAM[s.type]]) || pl.finishGreen)}${G.cfg.teamDaily && FAM[s.type] !== 'F' ? ' · ploegenuitslag ' + ptsTxt2(G.cfg.teamDaily) + ' managerpunten' : ''}</span>`]);
   return `<div class="sub-h mt16">Punten onderweg</div><div class="ptsline">${ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => `<span class="k">km ${x[0]}</span><span>${x[2]}</span>`).join('')}</div>` + (pl.climbs.length ? `<div class="help">Bergpunten onderweg gaan naar de vlucht. Op de laatste klim pakken bij een aankomst bergop de besten van de dag de punten, anders de vlucht als die vooruit blijft.</div>` : '');
+}
+// hoe zwaar de rit is en wie dat bevoordeelt (heuvelritten altijd; bergritten vanaf v14)
+function zwaarteHtml(s) {
+  const fam = FAM[s.type]; let x = null, tip = '';
+  if (s.type === 'H' && typeof hillyOf === 'function') { x = hillyOf(s); tip = 'Licht: kracht en sprint wegen zwaarder. Zwaar: heuvels.'; }
+  else if (fam === 'M' && s.type !== 'TTM' && typeof mountainOf === 'function') { x = mountainOf(s, G.cfg); tip = 'Licht: ook puncheurs maken kans. Zwaar: klimmers met uithouding, en grotere verschillen.'; }
+  let slot = '';
+  if (fam === 'M' && s.type !== 'TTM' && s.climbLen) { const e = elevOf(s), last = e && e.climbs.slice().sort((a, b) => b.km - a.km)[0]; if (last && chWord(last.ch, last)) slot = `<div class="fact" title="${last.ch > 0 ? 'Een steile slotklim: explosieve klimmers met heuvels en kracht hebben een voordeel.' : 'Een lange, geleidelijke slotklim: klimmers met veel uithouding hebben een voordeel.'}"><small>Slotklim</small><b>${chWord(last.ch, last)}</b></div>`; }
+  if (x == null) return slot;
+  return `<div class="fact" title="${tip}"><small>Zwaarte</small><b>${x < 0.34 ? 'licht' : x < 0.67 ? 'gemiddeld' : 'zwaar'}</b></div>` + slot;
 }
 function stageInfoHtml(up) {
   const s = up.stage, fam = FAM[s.type], t = me();
   let h = `<div class="card"><div class="stagehead"><h2>Etappe ${up.no} · ${SUB_NAME[s.type]}</h2><span class="mut">${esc(s.finish || '')}</span></div>${profileTv(s, { h: 170 })}
-    <div class="facts"><div class="fact"><small>Afstand</small><b>${s.km} km</b></div><div class="fact"><small>Beklimmingen</small><b>${(s.climbs || []).length || '–'}</b></div>${s.cobbles ? `<div class="fact"><small>Kasseistroken</small><b>${s.cobbles}</b></div>` : ''}<div class="fact"><small>Weer</small><b>${weatherTxt(s.weather)}</b></div>${up.restBefore ? '<div class="fact"><small>Vooraf</small><b>Rustdag</b></div>' : ''}</div>`;
+    <div class="facts"><div class="fact"><small>Afstand</small><b>${s.km} km</b></div><div class="fact"><small>Beklimmingen</small><b>${(s.climbs || []).length || '–'}</b></div>${zwaarteHtml(s)}${elevOf(s) ? `<div class="fact"><small>Hoogtemeters</small><b>${hm(elevOf(s).gain)}</b></div>` : ''}${s.cobbles ? `<div class="fact"><small>Kasseistroken</small><b>${s.cobbles}</b></div>` : ''}<div class="fact"><small>Weer</small><b>${weatherTxt(s.weather)}</b></div>${up.restBefore ? '<div class="fact"><small>Vooraf</small><b>Rustdag</b></div>' : ''}</div>`;
   h += fam === 'TT' ? `<div class="help">Tijdrit: iedereen rijdt individueel. Kies per renner voluit of rustig; rustig spaart stamina maar kost tijd. Geen tussensprint en geen bergpunten; aan de finish groene punten ${ptsTxt2(G.cfg.greenFinish.TT)}.</div>` : pointsHtml(s);
   h += '</div><div class="grid wide">';
   // komende ritten
   let nr = G.stageNo;
-  const rows = G.course.slice(G.ci).map(c => { if (c.type === 'REST') return '<div class="course-row rest"><span></span><span>Rustdag · +20 stamina</span></div>'; nr++; return `<div class="course-row"><span class="no">${nr}</span><span><span class="pill ${FAM[c.type]}">${SUB_NAME[c.type]}</span></span><span class="num mut">${c.km} km</span><span class="prof">${profileSvg(c.profile, FAM[c.type], 200, 30)}</span><span class="clm mut">${climbsTxt(c)}</span></div>`; });
+  const rows = G.course.slice(G.ci).map(c => { if (c.type === 'REST') return '<div class="course-row rest"><span></span><span>Rustdag · +20 stamina</span></div>'; nr++; return `<div class="course-row"><span class="no">${nr}</span><span><span class="pill ${FAM[c.type]}">${SUB_NAME[c.type]}</span></span><span class="num mut">${c.km} km${elevOf(c) && FAM[c.type] !== 'TT' ? ` · ${hm(elevOf(c).gain)}` : ''}</span><span class="prof">${profileSvg(c.profile, FAM[c.type], 200, 30)}</span><span class="clm mut">${climbsTxt(c)}</span></div>`; });
   h += `<div class="card"><h2>Komende ritten <span class="mut">${G.course.slice(G.ci).filter(c => c.type !== 'REST').length} te gaan</span></h2>${rows.join('')}</div>`;
-  h += `<div class="card"><h2>Jouw renners</h2><div class="mut mb8">Verwachtingsfactor ${fx(t.factor)} · ${t.strengthRank}e sterkste draft van ${G.teams.length}</div><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Stamina</th><th>Gisteren</th></tr>${t.riders.map(r => { const z = r.hist && r.hist[r.hist.length - 1]; return `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td>${r.out ? '<span class="mut">' + OUT_TXT(r.out) + '</span>' : stamBar(stamOf(r))}</td><td class="mut">${z ? roleLabel(z.role, null, LASTLOG ? LASTLOG.profile : fam).toLowerCase() + ' (−' + z.cost + ')' : '–'}</td></tr>`; }).join('')}</table></div></div></div>`;
+  h += `<div class="card"><h2>Jouw renners</h2><div class="mut mb8">${CAPONLY() ? capTxt() + ' · ' + t.strengthRank + 'e sterkste draft van ' + G.teams.length : t.expect ? 'Verwacht ' + t.strengthRank + 'e van ' + G.teams.length + ' · verwachtingsfactor ' + fx(t.factor) : 'Verwachtingsfactor ' + fx(t.factor) + ' · ' + t.strengthRank + 'e sterkste draft van ' + G.teams.length}</div><div class="scroll"><table><tr><th>Renner</th><th>Type</th><th>Stamina</th><th>Gisteren</th></tr>${t.riders.map(r => { const z = r.hist && r.hist[r.hist.length - 1]; return `<tr><td><b>${esc(r.name)}</b></td><td class="mut">${CATN[r.cat]}</td><td>${r.out ? '<span class="mut">' + OUT_TXT(r.out) + '</span>' : stamBar(stamOf(r))}</td><td class="mut">${z ? roleLabel(z.role, null, LASTLOG ? LASTLOG.profile : fam).toLowerCase() + ' (−' + z.cost + ')' : '–'}</td></tr>`; }).join('')}</table></div></div></div>`;
   return h;
 }
 
@@ -111,7 +121,7 @@ function riderEditor(r, x, ctx) {
   if (x.defend) h += `<div><div class="sub-h">Als er geen gevaar in de vlucht zit</div>${seg([['grup', 'Groupetto'], ['knecht', 'Knecht'], ...kops.map(k => ['k' + k.id, 'Knecht van ' + esc(shortName(k.name))])], x.role === 'grup' ? 'grup' : x.protect ? 'k' + x.protect : 'knecht', 'fallback', r.id)}</div>`;
   else if (x.role === 'knecht') {
     const pk = x.protect && G.byId[x.protect];
-    h += `<div><div class="sub-h">Werkt voor</div>${seg([['', 'Niemand'], ...kops.filter(k => k !== r).map(k => [k.id, esc(shortName(k.name)) + (k.realTeam && k.realTeam === r.realTeam ? ' 🤝' : '')])], x.protect || '', 'prot', r.id)}${pk && pk.realTeam === r.realTeam ? `<div class="chem-note mt6">🤝 Ploegchemie: helpt ${esc(pk.name)} ${Math.round(G.cfg.chem * 100)}% beter</div>` : ''}</div>`;
+    h += `<div><div class="sub-h">Werkt voor</div>${seg([['', 'Niemand'], ...kops.filter(k => k !== r).map(k => [k.id, esc(shortName(k.name)) + (k.realTeam && k.realTeam === r.realTeam ? ' 🤝' : '')]), ...(ctx.vl || []).map(k => [k.id, esc(shortName(k.name)), 'als hij de vlucht mist'])], x.protect || '', 'prot', r.id)}${pk && ctx.R[pk.id] && ctx.R[pk.id].role === 'vlucht' ? `<div class="help">Mist ${esc(shortName(pk.name))} de vlucht, dan werkt hij voor hem. Zit ${esc(shortName(pk.name))} wel vooraan, dan helpt hij je kopman, of niemand als je er geen hebt.</div>` : ''}${pk && pk.realTeam === r.realTeam ? `<div class="chem-note mt6">🤝 Ploegchemie: helpt ${esc(pk.name)} ${Math.round(G.cfg.chem * 100)}% beter</div>` : ''}</div>`;
   } else if (x.role === 'grup' && fam !== 'TT') {
     h += `<div><div class="sub-h">Helpt in de groupetto</div>${seg([['', 'Niemand'], ...grups.filter(k => k !== r).map(k => [k.id, esc(shortName(k.name))])], x.protect || '', 'prot', r.id)}</div>`;
   }
@@ -119,9 +129,13 @@ function riderEditor(r, x, ctx) {
   if (x.role === 'vlucht' && fam !== 'TT' && V9()) {
     const fb = x.fallback || (x.goal ? 'k1' : 'k'), lead = kops.find(k => k !== r && ctx.R[k.id].role === 'kopman');
     const help = { k1: `Hij wordt de eerste knecht${lead ? ' van ' + esc(shortName(lead.name)) : ' van je kopman'}: handig als hij sterk is.`, k: `Hij sluit achteraan aan bij de knechten${lead ? ' van ' + esc(shortName(lead.name)) : ''}.`, vrij: 'Hij rijdt voor eigen kans, zonder iemand te helpen.', kopman: 'Hij wordt (weer) kopman. Kies dit als je je kopman in de vlucht stuurt.' }[fb];
+    const mates = (ctx.vl || []).filter(k => k !== r && !ctx.R[k.id].vprotect);
+    if (V16() && mates.length) { const vp = x.vprotect || '', L = vp && G.byId[vp];
+      h += `<div><div class="sub-h">In de vlucht</div>${seg([['', 'Rijdt voor zichzelf'], ...mates.map(k => [k.id, 'Knecht van ' + esc(shortName(k.name))])], vp, 'vprot', r.id)}<div class="help">${L ? `Zitten ze er allebei in, dan werkt hij voor ${esc(shortName(L.name))}: hij helpt in de finale en geeft zijn eigen kans op. Haalt ${esc(shortName(L.name))} de vlucht niet, dan rijdt hij voor zichzelf.` : 'Hij rijdt voor eigen kans. Stuur je twee man mee, dan kan de ene knecht zijn van de andere.'}</div></div>`; }
     h += `<div><div class="sub-h">Als hij de vlucht mist</div>${seg([['k1', 'Eerste knecht'], ['k', 'Knecht achteraan'], ['vrij', 'Vrijbuiter'], ['kopman', 'Kopman']], fb, 'miss', r.id)}<div class="help">${help} De mislukte poging kost wel wat kracht.</div></div>`;
   }
   const atkO = ATK_ROLES.includes(x.role) ? atkOptions(sub, x.role) : [];
+  const vk = x.role === 'vlucht' && x.vprotect && V16(); // v16: knecht in de vlucht valt alleen aan als zijn kopman er niet bij zit
   if (atkO.length) {
     const av = x.atk || 'geen';
     if (fam !== 'F' && V5()) {
@@ -129,10 +143,15 @@ function riderEditor(r, x, ctx) {
       const st = upcomingStage(G).stage, P = attackPoints(st), odds = atkOdds(r, st), best = bestAtk(odds), cur = P.find(p => p.id === av);
       const opts = atkO.map(([id, l, sm]) => [id, l, [sm, odds && odds[id] ? chanceWord(odds[id].p) : '', id === best ? '<b class="atk-star">★ assistent</b>' : ''].filter(Boolean).join(' · ')]);
       const mark = cur && cur.kind !== 'geen' ? `<div class="pm atkpt" style="left:${(cur.at / st.km * 100).toFixed(2)}%;bottom:0"><i>${esc(shortName(r.name))}</i></div>` : '';
-      h += `<div><div class="sub-h">${x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : 'Aanvallen'}</div>${profileTv(st, { h: 64, axis: false, extra: mark })}${seg(opts, av, 'atk', r.id, 'block atkseg')}<div class="help">${av === 'vrij' ? ATK_HELP.vrij : cur ? atkHelpV5(cur, st) : ''}${odds && odds[av] ? '<br><span class="atk-why">' + atkWhy(odds[av], r) + '</span>' : ''}${best !== av ? `<br><span class="atk-why">De assistent kiest: ${esc((atkO.find(o => o[0] === best) || [, 'niet aanvallen'])[1])}.</span>` : ''}</div></div>`;
+      h += `<div><div class="sub-h">${vk ? 'Als zijn kopman de vlucht mist, aanvallen' : x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : 'Aanvallen'}</div>${profileTv(st, { h: 64, axis: false, extra: mark })}${seg(opts, av, 'atk', r.id, 'block atkseg')}<div class="help">${av === 'vrij' ? ATK_HELP.vrij : cur ? atkHelpV5(cur, st) : ''}${odds && odds[av] ? '<br><span class="atk-why">' + atkWhy(odds[av], r) + '</span>' : ''}${best !== av ? `<br><span class="atk-why">De assistent kiest: ${esc((atkO.find(o => o[0] === best) || [, 'niet aanvallen'])[1])}.</span>` : ''}</div></div>`;
     } else
-    h += `<div><div class="sub-h">${x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : fam === 'F' ? 'Sprint' : 'Aanvallen'}</div>${seg(atkO, av, 'atk', r.id)}<div class="help">${ATK_HELP[av] || ''}</div></div>`;
-    if (fam !== 'F') h += `<div class="row between"><span>Reageert op <b>${(x.react || []).length}</b> renner${(x.react || []).length === 1 ? '' : 's'} uit zijn reactielijst</span><button class="sec sm" data-ropen="${r.id}"><span class="btn-label">Reactielijst <span class="arrow">→</span></span></button></div>`;
+    h += `<div><div class="sub-h">${vk ? 'Als zijn kopman de vlucht mist, aanvallen' : x.role === 'vlucht' ? 'Als de vlucht standhoudt, aanvallen' : fam === 'F' ? 'Sprint' : 'Aanvallen'}</div>${seg(atkO, av, 'atk', r.id)}<div class="help">${ATK_HELP[av] || ''}</div></div>`;
+    if (fam !== 'F' || V17()) h += `<div class="row between"><span>Reageert op <b>${(x.react || []).length}</b> renner${(x.react || []).length === 1 ? '' : 's'} uit zijn reactielijst</span><button class="sec sm" data-ropen="${r.id}"><span class="btn-label">Reactielijst <span class="arrow">→</span></span></button></div>`;
+  }
+  // v17: meespringen in de vlucht met renners uit de reactielijst (ook voor knechten)
+  if (V17() && fam !== 'TT' && x.role !== 'vlucht' && x.role !== 'grup' && x.role !== 'beschermd') {
+    if (x.role === 'knecht') h += `<div class="row between"><span>Reactielijst: <b>${(x.react || []).length}</b> renner${(x.react || []).length === 1 ? '' : 's'}</span><button class="sec sm" data-ropen="${r.id}"><span class="btn-label">Reactielijst <span class="arrow">→</span></span></button></div>`;
+    h += `<div><label class="switch"><input type="checkbox" data-vf="${r.id}"${x.vf ? ' checked' : ''}><span class="knob"></span><span><b>Springt mee in de vlucht</b></span></label><div class="help">${x.vf ? `Gaat iemand uit zijn reactielijst mee in de vlucht, dan probeert hij erbij te springen. Lukt het, dan rijdt hij de rest van de dag in de vlucht${x.role === 'kopman' ? ', zonder zijn knechten' : ''}. Een mislukte poging kost kracht.` : 'Uit: hij laat de vlucht gaan, ook als er renners uit zijn reactielijst in zitten.'}</div></div>`;
   }
   const help = (V12() && ROLE_HELP_V12[key]) || ROLE_HELP[key];
   if (help && fam !== 'TT') h += `<div class="help m0">${help}</div>`;
@@ -174,6 +193,8 @@ function tacticsHtml(ctx) {
     h += `<div class="block"><div class="block-h"><b>Koersplan</b></div>${seg(RACE_OPT(fam).map(([k, l]) => [k, l, RACE_SHORT[k]]), rp, 'race', 0, 'block')}<div class="help">${RACE_HELP[rp]}</div></div>`;
     h += `<div class="block"><label class="switch"><input type="checkbox" id="letwork"${plan.work === 'let' ? ' checked' : ''}><span class="knob"></span><span><b>Niet meewerken</b></span></label><div class="help">${plan.work === 'let' ? 'Je ploeg rijdt niet achter de vlucht, ook als ze er belang bij heeft. Je knechten sparen veel stamina, maar misschien blijft de vlucht weg.' : 'Het spel beslist of je ploeg achter de vlucht rijdt: volgens wat er te winnen valt en wie er nog meer voor de rit gaat.'}</div></div>`;
   }
+  if (V17() && fam !== 'TT') { const nb = (plan.block || []).length, ter = typeof startTerrain === 'function' ? startTerrain(s) : 'vlak';
+    h += `<div class="block"><div class="block-h"><b>Niet laten wegrijden</b><span class="mut">${nb} renner${nb === 1 ? '' : 's'}</span></div><div class="help">Je knechten houden deze renners uit de vlucht als ze het proberen, te beginnen bij de laatste knecht in de rij. De vlucht ontstaat hier ${ter === 'col' ? 'op een col: dan heb je knechten nodig die kunnen klimmen' : ter === 'heuvel' ? 'op de heuvels: knechten met heuvels houden het best tegen' : 'op het vlakke: rouleurs houden het best tegen'}.</div><button class="sec sm" data-ropen="-1"><span class="btn-label">Lijst <span class="arrow">→</span></span></button></div>`; }
   if (W.wind && fam !== 'TT') h += `<div class="block"><label class="switch"><input type="checkbox" id="front"${plan.front ? ' checked' : ''}><span class="knob"></span><span><b>Vooraan rijden in de wind</b></span></label><div class="help">Bij zijwind kan het peloton in waaiers breken. Vooraan zitten kost je knechten wat stamina, maar zo mis je de eerste groep bijna nooit.</div></div>`;
   if (fam === 'C') { const ty = plan.tyres || 'normaal'; h += `<div class="block"><div class="block-h"><b>Banden</b></div>${seg([['normaal', 'Normaal'], ['veilig', 'Breed en veilig'], ['snel', 'Smal en snel']], ty, 'tyres', 0)}<div class="help">${{ normaal: 'Gewone banden.', veilig: 'Veel minder lekke banden op de kasseien, maar iets trager.', snel: 'Iets sneller, maar meer kans op een lekke band.' }[ty]}</div></div>`; }
   const per = G.cfg.gel.perTeam;
@@ -183,7 +204,7 @@ function tacticsHtml(ctx) {
 function planHtml(up) {
   const s = up.stage, fam = FAM[s.type], t = me(), plan = normalize(defaultPlan()), R = plan.roles, locked = isLocked();
   const alive = t.riders.filter(r => !r.out);
-  const ctx = { fam, sub: s.type, up, plan, R, alive, locked, gl: t.gels - plan.gels.length, kops: alive.filter(r => R[r.id].role === 'kopman' || (V12() && R[r.id].role === 'beschermd')), grups: alive.filter(r => R[r.id].role === 'grup') };
+  const ctx = { fam, sub: s.type, up, plan, R, alive, locked, gl: t.gels - plan.gels.length, kops: alive.filter(r => R[r.id].role === 'kopman' || (V12() && R[r.id].role === 'beschermd')), vl: alive.filter(r => V16() && R[r.id].role === 'vlucht'), grups: alive.filter(r => R[r.id].role === 'grup') };
   let h = `<div class="plan${locked ? ' locked' : ''}"><div class="plan-main">`;
   if (locked) h += `<div class="locked-note"><span class="waitdot c-grn"></span><div><b>Je plan is ingediend.</b> Toch nog iets veranderen? Tik bovenaan op <b>Wijzigen</b>. Dat kan zolang de rit niet vertrokken is.</div></div>`;
   // rustdag vóór deze rit: bovenaan, want het is een echte keuze voor de hele ploeg
@@ -195,30 +216,33 @@ function planHtml(up) {
 }
 
 // ---------- reactielijst in een venster ----------
+// v17: de ploeglijst 'niet laten wegrijden' gebruikt hetzelfde venster (id -1)
+const blockHolder = () => ({ get react() { return PLAN.block || []; }, set react(v) { PLAN.block = v; }, get rf() { return PLAN.brf ||= { gc: [true, 3], green: [false, 40], kom: [false, 20] }; }, role: 'block' });
+const holder = id => +id === -1 ? blockHolder() : PLAN.roles[id];
 function reactSheetHtml(r, x) {
-  const n = (x.react || []).length, rf = x.rf;
+  const n = (x.react || []).length, rf = x.rf, B = x.role === 'block';
   const box = (k, label, unit) => `<label><input type="checkbox" data-rfon="${r.id}:${k}"${rf[k][0] ? ' checked' : ''}> ${label} binnen <input type="number" min="0" data-rfv="${r.id}:${k}" value="${rf[k][1]}"> ${unit}</label>`;
   const others = G.teams.flatMap(t => t.idx === G.human ? [] : t.riders.filter(o => !o.out));
   const lead = Math.min(...G.teams.flatMap(t => t.riders.filter(o => !o.out)).map(o => o.gcTime));
   const sorters = { gc: (a, b) => a.gcTime - b.gcTime, green: (a, b) => b.green - a.green, kom: (a, b) => b.kom - a.kom, wins: (a, b) => b.stageWins - a.stageWins || a.gcTime - b.gcTime };
   const sel = new Set(x.react || []);
   const list = others.slice().sort((a, b) => (sel.has(b.id) - sel.has(a.id)) || sorters[REACT_SORT](a, b));
-  return `<div class="sheet-bg" id="sheetBg"><div class="sheet" role="dialog" aria-label="Reactielijst"><div class="sheet-h"><div><div class="eyebrow">Reactielijst</div><h2 class="m0">${esc(r.name)} <span class="mut">reageert op ${n}</span></h2></div><button class="sec icon" id="sheetClose" aria-label="Sluiten">✕</button></div>
-    <div class="sheet-b"><div class="mut mb8">Filters vullen de lijst; daarna kan je zelf aan- of uitvinken. Wie op de lijst staat en aanvalt, wordt gevolgd.</div><div class="filters">${box('gc', 'Klassementsman (top 15)', 'min')}${box('green', 'Groen', 'ptn')}${box('kom', 'Bollen', 'ptn')}</div>
+  return `<div class="sheet-bg" id="sheetBg"><div class="sheet" role="dialog" aria-label="Reactielijst"><div class="sheet-h"><div><div class="eyebrow">${B ? 'Niet laten wegrijden' : 'Reactielijst'}</div><h2 class="m0">${B ? esc(me().name) : esc(r.name)} <span class="mut">${B ? 'houdt ' + n + ' renner' + (n === 1 ? '' : 's') + ' tegen' : 'reageert op ' + n}</span></h2></div><button class="sec icon" id="sheetClose" aria-label="Sluiten">✕</button></div>
+    <div class="sheet-b"><div class="mut mb8">${B ? 'Probeert iemand van deze lijst in de vlucht te gaan, dan werken je knechten om hem tegen te houden, te beginnen bij de laatste knecht in de rij. Dat kost alleen kracht als hij het echt probeert. Filters vullen de lijst (vergeleken met je beste renner); daarna kan je zelf aan- of uitvinken.' : 'Filters vullen de lijst; daarna kan je zelf aan- of uitvinken. Wie op de lijst staat en aanvalt, wordt gevolgd.'}</div><div class="filters">${box('gc', 'Klassementsman (top 15)', 'min')}${box('green', 'Groen', 'ptn')}${box('kom', 'Bollen', 'ptn')}</div>
     <div class="row between mb8"><button class="sec sm" data-rfapply="${r.id}">Filters toepassen</button><div class="row"><span class="mut">Sorteer</span>${seg([['gc', 'Geel'], ['green', 'Groen'], ['kom', 'Bollen'], ['wins', 'Ritzeges']], REACT_SORT, 'rsort', r.id)}<button class="ghost sm" data-rclear="${r.id}">Niemand</button></div></div>
     <div class="scroll"><table><tr><th></th><th>Renner</th><th>Ploeg</th><th class="n">Geel</th><th class="n">Groen</th><th class="n">Bol</th><th class="n">Rit</th></tr>` + list.map(o => `<tr class="pointer" data-rrow="${r.id}:${o.id}"><td><input type="checkbox" data-rpick="${r.id}:${o.id}"${sel.has(o.id) ? ' checked' : ''}></td><td><b>${esc(o.name)}</b></td><td class="mut">${teamTag(o.teamIdx)}</td><td class="n">${o.gcTime - lead > 0 ? '+' + fmtT(o.gcTime - lead) : '–'}</td><td class="n">${o.green || ''}</td><td class="n">${o.kom || ''}</td><td class="n">${o.stageWins || ''}</td></tr>`).join('') + `</table></div></div>
     <div class="sheet-f"><button id="sheetDone"><span class="btn-label">Klaar</span></button></div></div></div>`;
 }
 function renderSheet() {
   let host = $('sheetHost');
-  const x = OPEN_REACT && PLAN && PLAN.roles[OPEN_REACT];
-  if (!x || TAB !== 'plan' || !ATK_ROLES.includes(x.role)) { if (host) host.remove(); OPEN_REACT = null; document.body.style.overflow = ''; return; }
+  const x = OPEN_REACT && PLAN && holder(OPEN_REACT);
+  if (!x || TAB !== 'plan' || !(ATK_ROLES.includes(x.role) || x.role === 'block' || (V17() && x.role === 'knecht'))) { if (host) host.remove(); OPEN_REACT = null; document.body.style.overflow = ''; return; }
   const keep = host && host.querySelector('.sheet-b') ? host.querySelector('.sheet-b').scrollTop : 0;
   if (!host) { host = document.createElement('div'); host.id = 'sheetHost'; document.body.appendChild(host); }
-  host.innerHTML = reactSheetHtml(G.byId[OPEN_REACT], x);
+  host.innerHTML = reactSheetHtml(G.byId[OPEN_REACT] || { id: -1, name: '' }, x);
   if (keep) { host.querySelector('.sheet-b').scrollTop = keep; host.querySelector('.sheet').style.animation = 'none'; host.querySelector('.sheet-bg').style.animation = 'none'; }
   document.body.style.overflow = 'hidden';
-  const R = PLAN.roles, rk = v => v.split(':');
+  const R = new Proxy({}, { get: (o, id) => holder(id) }), rk = v => v.split(':');
   const again = () => { renderSheet(); if (typeof planChanged === 'function') planChanged(); };
   const close = () => { OPEN_REACT = null; renderSheet(); rerender(); };
   $('sheetClose').onclick = close; $('sheetDone').onclick = close;
@@ -232,7 +256,7 @@ function renderSheet() {
     const [id, o] = rk(tr.dataset.rrow).map(Number), x = R[id], cb = tr.querySelector('input');
     if (e.target !== cb) cb.checked = !cb.checked;
     x.react = cb.checked ? (x.react || []).filter(z => z !== o).concat(o) : (x.react || []).filter(z => z !== o);
-    host.querySelector('.sheet-h .mut').textContent = 'reageert op ' + x.react.length;
+    host.querySelector('.sheet-h .mut').textContent = x.role === 'block' ? 'houdt ' + x.react.length + ' renner' + (x.react.length === 1 ? '' : 's') + ' tegen' : 'reageert op ' + x.react.length;
     if (typeof planChanged === 'function') planChanged();
   });
 }
@@ -243,6 +267,7 @@ function renderStagePlan() {
   const up = upcomingStage(G); const s = up.stage;
   if (TAB === 'res' && !LASTLOG) TAB = 'plan';
   const tabs = [['info', 'Rit'], ['pred', 'Voorspelling'], ['plan', 'Plan'], ['stand', 'Klassementen']];
+  if (seasonOf(ONLINE.state.comp) > 1) tabs.push(['hist', 'Historiek']);
   if (LASTLOG) tabs.unshift(['res', 'Uitslagen']);
   stopLive();
   if (LASTLOG && RES_FOR !== LASTLOG.no) { RES_FOR = LASTLOG.no; RES_STAGE = null; }
@@ -255,6 +280,7 @@ function renderStagePlan() {
   else if (TAB === 'info') body = stageInfoHtml(up);
   else if (TAB === 'pred') body = predictionHtml(up);
   else if (TAB === 'stand') body = standingsHtml() + tempoCardHtml();
+  else if (TAB === 'hist') body = histHtml(loadHist(ONLINE.state.comp.id, renderStagePlan));
   else body = planHtml(up);
   const tabChanged = LASTTAB !== TAB; LASTTAB = TAB;
   paint(statusBarHtml(up) + `<nav class="tabs">${tabs.map(([k, l]) => `<button class="tab${TAB === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</nav><div class="${tabChanged ? 'tabpane' : ''}">${body}</div>`, 'tour' + up.no);
@@ -292,7 +318,9 @@ function bindPlan() {
   qa('[data-gel]').forEach(el => el.onclick = e => { e.stopPropagation(); const id = +el.dataset.gel; plan.gels = plan.gels.includes(id) ? plan.gels.filter(x => x !== id) : plan.gels.concat(id); changed(); });
   qa('[data-atk]').forEach(el => el.onclick = () => { R[+el.dataset.atk].atk = val(el); changed(); });
   qa('[data-miss]').forEach(el => el.onclick = () => { R[+el.dataset.miss].fallback = val(el); redraw(); });
+  qa('[data-vprot]').forEach(el => el.onclick = () => { R[+el.dataset.vprot].vprotect = val(el) ? +val(el) : null; normalize(plan); redraw(); });
   qa('[data-ropen]').forEach(el => el.onclick = () => { OPEN_REACT = +el.dataset.ropen; renderSheet(); });
+  qa('[data-vf]').forEach(el => el.onchange = () => { const x = R[+el.dataset.vf]; x.vf = el.checked; if (x.vf && !(x.react || []).length) applyRF(+el.dataset.vf, x); redraw(); });
   qa('[data-race]').forEach(el => el.onclick = () => { plan.race = val(el); changed(); });
   qa('[data-rest]').forEach(el => el.onclick = () => { plan.rest = val(el); changed(); });
   qa('[data-tyres]').forEach(el => el.onclick = () => { plan.tyres = val(el); changed(); });

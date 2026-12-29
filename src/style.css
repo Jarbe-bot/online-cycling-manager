@@ -729,3 +729,6 @@ tr.clickrow:hover td { background:rgba(255,255,255,.035); }
 @media (max-width:640px) { .teamsheet .ts-grid { grid-template-columns:1fr; } }
 label.check { display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; }
 label.check input { width:18px; height:18px; accent-color:var(--yellow, #ffd400); margin:0; }
+
+.ptv-alt { position:absolute; left:0; top:0; bottom:22px; display:flex; flex-direction:column; justify-content:space-between; pointer-events:none; font-size:11px; color:var(--mut, #8b919c); font-variant-numeric:tabular-nums; }
+.ptv-alt span { background:rgba(15,16,19,.6); padding:0 4px; border-radius:3px; }
