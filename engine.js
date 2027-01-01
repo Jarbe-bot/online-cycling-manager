@@ -29,9 +29,13 @@ const DEFAULT_CONFIG = {
   chasedGap: [20, 150], // v2: wordt de vlucht achtervolgd en haalt ze het toch, dan is de voorsprong klein (s)
   aiRest: 24, // v2: AI-renners onder deze stamina sparen zich (groupetto), behalve de kopman
   leaderEffort: 5,     // extra verbruik voor een kopman die vooraan finisht in heuvels en bergen
+  // v21: verbruik gewogen met het terrein: kost x (1 + k x (1 - kracht op dit terrein / top van het peloton)); de groupetto voelt het half
+  staminaFit: { k: { F: 0.25, H: 0.55, HU: 0.55, C: 0.7, M: 0.9, MU: 0.9, TT: 0.3, TTS: 0.25, TTL: 0.35, TTM: 0.7 }, grup: 0.4, min: 0.8, max: 1.4 },
+  atkCostMult: 1.6,    // v21: aanvallen kost 60% meer
   isolation: { H: 0.08, M: 0.20, C: 0.05 }, // max. prestatieverlies voor een kopman zonder steun
   isolationNeed: 2.0,
-  wheel: { share: 0.8, p: 0.55, posW: 0.8, minSpr: 0.75 }, // v8: wiel zoeken in een massasprint
+  wheel: { share: 0.55, p: 0.55, posW: 0.8, minSpr: 0.75 }, // v8: wiel zoeken in een massasprint (v21: share 0.8 -> 0.55)
+  sprintTrain: { per: 0.065, max: 0.15, compress: 0.5, box: { p: 0.5, perSupport: 0.17, min: 0.1, lo: 0.03, hi: 0.1 } }, // v21: een sprinttrein in een massasprint: tot 12% sneller (was 5%)
   vluchtMax: { F: 6, C: 10, H: 18, HU: 14, M: 26, MU: 22 },
   missFallback: { cost: 3 }, // v9
   gelBreak: 0.10,
@@ -97,7 +101,7 @@ const DEFAULT_CONFIG = {
   // tactiek: blad-steen-schaar in de finale. vroeg > wacht > slot > vroeg; afdaling = gok
   // aanvallen: een kopman valt aan op een gekozen moment; wie hem op zijn reactielijst heeft, springt mee als hij kan
   attack: { window: 0.25, gain: { eerste: 0.07, voorlaatste: 0.05, slot: 0.035, laatste: 0.025 }, fail: { eerste: 0.035, voorlaatste: 0.02, slot: 0.01, laatste: 0.005 },
-    base: { eerste: 0.25, voorlaatste: 0.4, slot: 0.5, laatste: 0.45 }, cost: { eerste: 6, voorlaatste: 4, slot: 2, laatste: 1 }, react: 2, satellite: 0.12, exp: 8,
+    base: { eerste: 0.25, voorlaatste: 0.4, slot: 0.5, laatste: 0.45 }, cost: { eerste: 6, voorlaatste: 4, slot: 2, laatste: 1 }, react: 3, satellite: 0.12, exp: 8,
     famScale: { F: 0.5, H: 1, HU: 0.9, M: 1.2, MU: 1.1, C: 0.9 } },
   // koershardheid: hoe meer ploegen het hard maken, hoe zwaarder de rit voor iedereen
   hardness: { base: 0.7, tempo: 0.05, hard_laat: 0.08, hard_vroeg: 0.14, max: 1.35, work: { tempo: 0.25, hard_laat: 0.4, hard_vroeg: 0.6 } },
@@ -526,7 +530,23 @@ function aiChooseAttack(r, detail, state, sub, rng) {
   const opts = attackOptions(r, detail, state, sub).filter(o => o.ev > 0.001);
   if (!opts.length) return 'geen';
   const w = { geen: 0.004 }; opts.forEach(o => w[o.id] = o.ev * o.ev * 1000);
+  // v21: aanvallen kost meer; met weinig stamina spaart de AI zijn krachten voor later (vroege aanvallen eerst)
+  const cf = state.cfg && state.cfg.staminaFit, AT = state.cfg && state.cfg.attack;
+  if (cf && AT && r.stamina < 75) { const f = clamp((r.stamina - 15) / 60, 0.02, 1), m = state.cfg.atkCostMult || 1; opts.forEach(o => { const c = ((o.c && o.c.cost) || 2) * m; w[o.id] *= Math.pow(f, c); }); }
   return pickW(w, rng);
+}
+
+// v21: verwacht staminaverbruik voor een rol (zonder aanvallen, reacties en de hardheid van de koers): voor het koersplan
+function staminaEstimate(cfg, field, r, role, sub, o = {}) {
+  const p = FAM[sub], C = cfg.cost && cfg.cost[p], SF = cfg.staminaFit; if (!C || !SF) return null;
+  let c;
+  if (role === 'kopman') c = C.prot * (1 - Math.min(cfg.maxProtReduction, 0.13 * (o.support || 0)));
+  else if (role === 'knecht') c = C.knecht + (o.protect ? 3 : 0);
+  else if (role === 'vlucht') c = C.vlucht; else if (role === 'vrij') c = C.vrij; else if (role === 'shadow') c = C.shadow;
+  else if (role === 'beschermd') c = (cfg.protCost && cfg.protCost[p]) || C.grup + 2; else c = C.grup;
+  const v = field.filter(x => !x.out).map(x => basePerf(x, sub)).sort((a, b) => a - b), ref = v[v.length >> 1] || 1;
+  const k = (SF.k[sub] ?? SF.k[p] ?? 0) * (role === 'grup' ? SF.grup : 1), f = clamp(1 + k * (1 - basePerf(r, sub) / ref), SF.min, SF.max);
+  return Math.round(c * ((role === 'kopman' || role === 'shadow' || role === 'vrij') ? Math.max(1, f) : f));
 }
 
 // ---------- AI-tactiek per etappe ----------
@@ -968,9 +988,13 @@ function simStage(state, stageNo, sub, detail) {
     if (tm.restBonus === 'verken' && (r.plan.role === 'kopman' || r.plan.role === 'shadow') && p !== 'F') m *= 1 + cfg.rest.verken.boost;
     if (p === 'C' && cfg.tyres && cfg.tyres[tm.tyres]) m *= cfg.tyres[tm.tyres].perf;
     if (ech.has(r.id)) m *= 0.9; // in de tweede waaier rijdt niemand nog voor de rit
-    let v = basePerf(r, sub) * m;
+    const ST = p === 'F' && !log.vluchtWon && cfg.sprintTrain; // v21: in een massasprint maakt een goede trein echt verschil
+    // v21: in de sprint zelf liggen de topsnelheden dichter bij elkaar dan de ratings: boven 1.0 telt sprintkracht maar half
+    let v = (ST && ST.compress && sub === 'F' && r.st.SPR > 1 ? basePerf(r, sub) - 0.85 * (r.st.SPR - 1) * (1 - ST.compress) : basePerf(r, sub)) * m;
     const role = r.plan.role;
-    if (role === 'kopman' || role === 'vrij' || role === 'shadow' || (role === 'vlucht' && cfg.breakKnecht)) v *= 1 + Math.min(cfg.maxFinaleBonus, cfg.finaleBonusPerSupport * support); // v16: ook een vluchter met een knecht in de vlucht
+    // v21: een massasprint is chaos: zonder goede trein zit een sprinter vaker ingesloten of verkeerd gepositioneerd
+    if (ST && ST.box && (role === 'kopman' || role === 'vrij' || role === 'shadow') && r.st.SPR >= 0.75 && rng() < clamp(ST.box.p - ST.box.perSupport * support, ST.box.min, ST.box.p)) { v *= 1 - (ST.box.lo + rng() * (ST.box.hi - ST.box.lo)); (log.boxed ||= []).push(r.id); }
+    if (role === 'kopman' || role === 'vrij' || role === 'shadow' || (role === 'vlucht' && cfg.breakKnecht)) v *= 1 + (ST && role !== 'vlucht' ? Math.min(ST.max, ST.per * support) : Math.min(cfg.maxFinaleBonus, cfg.finaleBonusPerSupport * support)); // v16: ook een vluchter met een knecht in de vlucht
     // geïsoleerde kopman: in heuvels en bergen wordt hij aangevallen en moet hij alles zelf dichtrijden
     const iso = cfg.isolation && cfg.isolation[p];
     if (iso && role === 'kopman') v *= 1 - iso * markedFactor(r, state, p) * hard * (1 - Math.min(1, support / cfg.isolationNeed));
@@ -1148,6 +1172,9 @@ function simStage(state, stageNo, sub, detail) {
   const finishers = order.filter(r => !r.out);
 
   // 5. stamina-verbruik
+  // v21: hoe goed past het terrein bij de renner? (zijn kracht op dit soort rit tegenover de top van het peloton)
+  const SF = cfg.staminaFit, fitRef = SF ? (() => { const v = all.filter(x => !x.out).map(x => basePerf(x, sub)).sort((a, b) => a - b); return v[v.length >> 1] || 1; })() : 1; // de middelste renner van het peloton: gemiddeld verandert het verbruik niet
+  const fitOf = (r, role) => { if (!SF) return 1; const k = (SF.k[sub] ?? SF.k[p] ?? 0) * (role === 'grup' ? SF.grup : 1); return clamp(1 + k * (1 - basePerf(r, sub) / fitRef), SF.min, SF.max); };
   all.forEach(r => {
     const role = r.plan.role; let c;
     if (role === 'kopman') {
@@ -1164,7 +1191,8 @@ function simStage(state, stageNo, sub, detail) {
     c *= role === 'grup' ? 1 + (hardness - 1) * 0.5 : hardness;
     if (role === 'knecht' && (log.refused || []).includes(r.teamIdx)) c *= cfg.letReward || 1; // niet meewerken spaart de knechten
     const tl = tacLog.find(x => x.id === r.id);
-    if (tl && cfg.attack) { const ae = atkLog.find(x => x.id === r.id); if (ae) c += ae.cost ?? (cfg.attack.cost[ae.m] || 0); if (tl.reacted) c += cfg.attack.react || 0; }
+    { const f = fitOf(r, role); c *= (role === 'kopman' || role === 'shadow' || role === 'vrij') ? Math.max(1, f) : f; } // v21: een sprinter in de bergen verbruikt veel meer dan een klimmer; wie voor de zege rijdt, krijgt geen korting
+    if (tl && cfg.attack) { const ae = atkLog.find(x => x.id === r.id); if (ae) c += (ae.cost ?? (cfg.attack.cost[ae.m] || 0)) * (cfg.atkCostMult || 1); if (tl.reacted) c += cfg.attack.react || 0; }
     if (role === 'kopman' && (p === 'M' || p === 'H')) { const fi = finishers.indexOf(r); if (fi >= 0 && fi < 10) c += (cfg.leaderEffort || 0) * hardness; }
     r.stamina = clamp(r.stamina - c, 0, 100); r.lastCost = c;
     (r.hist ||= []).push({ no: stageNo, role: r.plan.role, st: Math.round(r.stamina), cost: Math.round(c) });
@@ -1544,6 +1572,7 @@ function buildStory(g, log, prevGc, viewer = g.human) {
     if (blk.length) { const b = blkMine[0] || blk[0], who = [...new Set(blk.filter(x => x.team === b.team).map(x => x.id))]; add(`Het duurde lang voor de vlucht vertrok: ${tn(b.team)} hield ${list(who.slice(0, 3))} in bedwang.`, mineT(b.team) || who.some(mineR)); }
     (log.blocked || []).filter(b => b.ok === false && mineT(b.team)).slice(0, 2).forEach(b => add(`${nm(b.id)} glipte toch weg, ondanks het werk van ${tn(b.team)}.`, true));
     (log.followed || []).filter(f => mineR(f.id) || mineR(f.target)).forEach(f => add(f.ok ? `${nm(f.id)} sprong mee toen ${nm(f.target)} in de vlucht ging.` : `${nm(f.id)} probeerde mee te springen met ${nm(f.target)}, maar raakte er niet bij.`, mineR(f.id)));
+    (log.boxed || []).filter(mineR).slice(0, 2).forEach(id => add(`${nm(id)} zat in de finale ingesloten en kon zijn sprint niet voluit rijden. Een sterkere trein houdt hem beter uit de problemen.`, true)); // v21
     const v = log.vlucht;
     if (v.length) {
       const shown = v.slice(0, 5), rest = v.length - shown.length;
@@ -1656,4 +1685,4 @@ function simBatch(rawRiders, n, opts = {}) {
   return { n, agg, goalAgg, seatAgg, prof, outPct: outs / riders, winnerRoles, gcWinStrat };
 }
 
-if (typeof module !== 'undefined') module.exports = { expectTeams, startTerrain, breakAbility, aiBlockList, charStrength, climbChar, climbShapes, mountainOf, teamValue, draftWaiting, draftOptions, draftSubmit, setFor, ATK_MODEL, attackPoints, attackOptions, attackChance, legacyAtk, remainingTerrain, AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };
+if (typeof module !== 'undefined') module.exports = { staminaEstimate, expectTeams, startTerrain, breakAbility, aiBlockList, charStrength, climbChar, climbShapes, mountainOf, teamValue, draftWaiting, draftOptions, draftSubmit, setFor, ATK_MODEL, attackPoints, attackOptions, attackChance, legacyAtk, remainingTerrain, AI_TEAMS, draftTurn, buildStory, hillyOf, teamStrength, rosterValue, pointsPlan, startTour, simTour, simBatch, newGame, draftRound, draftAdvance, bandOrder, humanPack, nextStage, upcomingStage, planTeam, teamCore, generateCourse, makeRng, DEFAULT_CONFIG, DEFAULT_COURSE, STRATEGY_NAME, PROFILE_NAME, SUB_NAME, FAM, prepareRiders };

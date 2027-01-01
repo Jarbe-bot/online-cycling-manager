@@ -9,7 +9,7 @@ const src = path.join(__dirname, '../riders-v6.json'), out = path.join(__dirname
 const R = JSON.parse(fs.readFileSync(src, 'utf8'));
 const N = +process.argv[2] || 400, sum = {}, cnt = {};
 for (let s = 0; s < N; s++) {
-  const g = E.simTour(R, { seed: 5000 + s * 13 });
+  const g = E.simTour(R, { seed: 5000 + s * 13, config: E.DEFAULT_CONFIG.expect ? { ...E.DEFAULT_CONFIG, expect: null } : undefined }); // geen verwachtingssimulaties nodig om waarde te meten
   g.teams.forEach(t => t.riders.forEach(r => { sum[r.id] = (sum[r.id] || 0) + (r.mpts || 0); cnt[r.id] = (cnt[r.id] || 0) + 1; }));
 }
 const ev = R.map(r => cnt[r.id] ? Math.round(sum[r.id] / cnt[r.id]) : 0);

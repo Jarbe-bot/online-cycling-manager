@@ -113,6 +113,12 @@ function roleSummary(r, x, fam, sub, R) {
     if (fam !== 'F') s2 += ` · reageert op ${(x.react || []).length}`;
     if (x.role === 'kopman') { const ks = Object.values(R).filter(y => y.role === 'knecht' && y.protect === r.id).length; s2 = `${ks} knecht${ks === 1 ? '' : 'en'} · ` + s2; }
   }
+  // v21: verwacht verbruik van deze rol (aanvallen en reageren komen erbij)
+  if (G.cfg && G.cfg.staminaFit && typeof staminaEstimate === 'function') {
+    const sup = x.role === 'kopman' ? Object.values(R).filter(y => y.role === 'knecht' && y.protect === r.id).length : 0;
+    const e = staminaEstimate(G.cfg, G.teams.flatMap(t => t.riders), r, x.role, sub, { support: sup, protect: x.protect });
+    if (e != null) s2 += `${s2 ? ' · ' : ''}<span class="costest" title="Verwacht verbruik voor deze rol op dit terrein. Een harde koers, aanvallen en reageren kosten extra.">≈ −${e} stamina</span>`;
+  }
   return { key, title, sub: s2 };
 }
 function riderEditor(r, x, ctx) {
@@ -279,14 +285,14 @@ function renderStagePlan() {
   if (TAB === 'res') body = liveNow ? liveHtml(LASTLOG) : `<div class="row mb12"><span class="mut">Uitslag van</span>${resPick}${shownLog === LASTLOG ? '<button class="sec sm" id="liveAgain"><span class="btn-label">▶ Rit opnieuw bekijken</span></button>' : ''}</div>` + stageResultHtml(shownLog) + (ONLINE.state.myReady ? '' : `<div class="nextcta"><div><small>Volgende</small><b>${up.restBefore ? 'Rustdag, dan ' : ''}Etappe ${up.no} · ${SUB_NAME[up.stage.type]}</b></div><button id="toPlan"><span class="btn-label">Etappe ${up.no} plannen <span class="arrow">→</span></span></button></div>`);
   else if (TAB === 'info') body = stageInfoHtml(up);
   else if (TAB === 'pred') body = predictionHtml(up);
-  else if (TAB === 'stand') body = standingsHtml() + tempoCardHtml();
+  else if (TAB === 'stand') body = standingsHtml() + tempoCardHtml() + exportCardHtml();
   else if (TAB === 'hist') body = histHtml(loadHist(ONLINE.state.comp.id, renderStagePlan));
   else body = planHtml(up);
   const tabChanged = LASTTAB !== TAB; LASTTAB = TAB;
   paint(statusBarHtml(up) + `<nav class="tabs">${tabs.map(([k, l]) => `<button class="tab${TAB === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</nav><div class="${tabChanged ? 'tabpane' : ''}">${body}</div>`, 'tour' + up.no);
   qa('[data-tab]').forEach(b => b.onclick = () => { TAB = b.dataset.tab; OPEN_REACT = null; renderStagePlan(); window.scrollTo(0, 0); });
   bindGcFull(() => { renderStagePlan(); });
-  bindTempoCard();
+  bindTempoCard(); bindExport();
   if ($('toPlan')) $('toPlan').onclick = () => { TAB = 'plan'; OPEN_REACT = null; renderStagePlan(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   { const tb = document.querySelector('.tabs'), on = document.querySelector('.tab.on'); if (tb && on) tb.scrollLeft = on.offsetLeft - (tb.clientWidth - on.offsetWidth) / 2; }
   bindStatusBar();

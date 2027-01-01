@@ -78,6 +78,26 @@ function bindTempoCard() {
   bindTempo();
   $('btnTempo').onclick = async () => { const c = ONLINE.state.comp; try { await api('settings', { id: c.id, settings: { tempo: readTempo() } }); toast('Speeltempo bewaard'); openComp(c.id, true); } catch (e) { notify(e.message); } };
 }
+// export van de spelgegevens (alleen de maker), om te analyseren
+function exportCardHtml() {
+  const c = ONLINE.state && ONLINE.state.comp;
+  if (!c || !c.owner) return '';
+  return `<div class="card"><h2>Spelgegevens <span class="mut">alleen jij als maker</span></h2><div class="help mb12">Download een bestand met alles om dit spel na te spelen: parcours, draft en de koersplannen van de gereden ritten. Handig om te analyseren of om een fout te melden. Plannen voor de rit die nog moet komen, zitten er niet in.</div><button class="btn" id="btnExport">Spelgegevens downloaden</button></div>`;
+}
+function bindExport() {
+  const b = $('btnExport'); if (!b) return;
+  b.onclick = async () => {
+    const c = ONLINE.state.comp; b.disabled = true;
+    try {
+      const data = await api('exportComp', { id: c.id });
+      const slug = String(c.name || 'spel').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'spel';
+      const name = `wielermanager-${slug}-seizoen${seasonOf(c)}-rit${data.comp.stage_no}.json`;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000); toast('Spelgegevens gedownload');
+    } catch (e) { notify(e.message); } finally { b.disabled = false; }
+  };
+}
 function standingsHtml() {
   const ranked = G.teams.slice().sort((a, b) => b.total - a.total), top = Math.max(1, ranked[0].total);
   const cl = classificationsFor();
@@ -146,6 +166,6 @@ function renderEnd() {
   h += '</table></div></div>';
   if (LASTLOG) h += stageResultHtml(LASTLOG);
   h += standingsHtml();
-  h += seasonCardHtml() + histHtml(loadHist(ONLINE.state.comp.id, renderEnd));
-  paint(h, 'end'); bindGcFull(renderEnd); bindSeason();
+  h += seasonCardHtml() + histHtml(loadHist(ONLINE.state.comp.id, renderEnd)) + exportCardHtml();
+  paint(h, 'end'); bindGcFull(renderEnd); bindSeason(); bindExport();
 }
